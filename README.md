@@ -2,6 +2,8 @@
 
 App de treino, dieta e bem-estar da família **G./LAB** (antes chamado ShapeUp). Marca: verde `#3ccb7f` só nos acentos, fundo preto/grafite, fonte Jost (em `fonts/`), ícones em `icons/`.
 
+Endereço do app: **https://apps-fgf.github.io/ginga/** (antes `/shapeup/`, mudou quando o repositório foi renomeado para `ginga`). Todos os caminhos do código são relativos, então nada no código depende do nome do repositório; no Google Cloud, a URI de redirecionamento autorizada precisa ser o endereço novo.
+
 App pessoal de saúde (água, e em breve treinos, dieta, suplementação e hábitos).
 
 - App instalável (PWA) em HTML/CSS/JS puro, publicado pelo GitHub Pages.
