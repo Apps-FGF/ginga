@@ -33,6 +33,8 @@
   <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-trocar" viewBox="0 0 24 24"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-celular" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M10.5 17.8h3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-sono" viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M15.5 4.5h3l-3 3.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-alcool" viewBox="0 0 24 24"><path d="M7 3.5h10l-.6 6.2a4.4 4.4 0 0 1-8.8 0z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 14.2v6.3M8.5 20.5h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 7.6h9.2" stroke="currentColor" stroke-width="1.5" opacity=".6"/></symbol>
   <symbol id="i-seta" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -95,6 +97,7 @@
     <div class="card lista-modulos" id="bv-modulos"></div>
     <p class="msg erro" id="bv-msg"></p>
     <button class="primario largo" type="button" id="bv-continuar">Continuar</button>
+    <button class="link centro-bloco" type="button" id="bv-acesso">Mudar a forma de entrar</button>
   </section>
   <section id="bv-2" class="escondido">
     <div class="bv-topo">
@@ -129,6 +132,7 @@
 
   <!-- ===== Início ===== -->
   <div data-secao="home" class="escondido">
+    <div class="alerta-estoque escondido" id="alerta-estoque"></div>
     <div class="rotulo" id="rot-cad">Cadastro <button class="info" data-info="info-cad" aria-label="O que é o cadastro"><svg><use href="#i-info"/></svg></button></div>
     <p class="info-texto escondido" id="info-cad">Cadastre seus treinos mais comuns (para registrar com um toque), seus exercícios, os alimentos e os suplementos que irão compor sua dieta.</p>
     <div class="grade-cad" id="grade-cad">
@@ -139,12 +143,14 @@
     </div>
 
     <div class="rotulo">Registro diário <button class="info" data-info="info-reg" aria-label="O que é o registro diário"><svg><use href="#i-info"/></svg></button></div>
-    <p class="info-texto escondido" id="info-reg">Registre diariamente seus treinos, consumo de água, refeições e suplementos.</p>
+    <p class="info-texto escondido" id="info-reg">Registre diariamente seus treinos, consumo de água, refeições, suplementos, sono e bebidas alcoólicas.</p>
     <div class="grade-reg" id="grade-reg">
       <button class="bloco" data-ir="treino" data-modulo="treino"><svg><use href="#i-treino"/></svg><b>Treino</b><span id="b-treino">—</span></button>
       <button class="bloco" data-ir="hidratacao" data-modulo="hidratacao"><svg><use href="#i-agua"/></svg><b>Água</b><span id="b-agua">—</span><i class="mini-barra"><i id="b-agua-barra"></i></i></button>
       <button class="bloco" data-ir="dieta" data-modulo="dieta"><svg><use href="#i-dieta"/></svg><b>Dieta</b><span id="b-dieta">—</span><i class="mini-barra"><i id="b-dieta-barra"></i></i></button>
       <button class="bloco" data-ir="suplementacao" data-modulo="suplementacao"><svg><use href="#i-suplemento"/></svg><b>Suplemento</b><span id="b-sup">—</span><i class="mini-barra"><i id="b-sup-barra"></i></i></button>
+      <button class="bloco" data-ir="sono" data-modulo="sono"><svg><use href="#i-sono"/></svg><b>Sono</b><span id="b-sono">—</span><i class="mini-barra"><i id="b-sono-barra"></i></i></button>
+      <button class="bloco" data-ir="alcool" data-modulo="alcool"><svg><use href="#i-alcool"/></svg><b>Álcool</b><span id="b-alcool">—</span><i class="mini-barra"><i id="b-alcool-barra"></i></i></button>
     </div>
   </div>
 
@@ -157,14 +163,15 @@
       <p><b>Proteína:</b> 1,6 g por kg de peso, valor que a meta-análise de Morton e colegas (2018) achou suficiente para ganhar massa muscular; a ISSN indica de 1,4 a 2,0 g/kg para quem treina.</p>
       <p><b>Fibra:</b> 38 g por dia para homens e 25 g para mulheres até 50 anos (30 g e 21 g depois dos 50), a recomendação do Institute of Medicine dos EUA (cerca de 14 g a cada 1.000 kcal).</p>
       <p><b>Calorias:</b> gasto do dia = taxa metabólica basal (fórmula de Mifflin-St Jeor, que usa sexo, idade, peso e altura) × 1,2 para as atividades do dia a dia + as calorias ativas dos treinos registrados. Comeu menos que isso = déficit; mais = superávit.</p>
-      <p>Você pode mudar as metas de proteína, fibra e treino em Perfil › Metas.</p>
+      <p><b>Sono:</b> 7 a 9 horas por noite para adultos de 18 a 64 anos, 7 a 8 depois dos 65 (National Sleep Foundation, 2015). <b>Álcool:</b> máximo de doses de 10 g por semana que você escolheu (padrão 3).</p>
+      <p>Você pode mudar as metas de proteína, fibra e treino em Perfil › Metas; as de sono e álcool ficam nas telas deles.</p>
     </div>
     <div class="grade-metas" id="painel-metas"></div>
     <div id="painel-semana-box">
       <div class="rotulo">Últimos 7 dias</div>
       <section class="card">
         <div class="tabela-rola"><table class="tabela tabela-7d"><thead id="p7-cab"></thead><tbody id="p7-corpo"></tbody></table></div>
-        <div class="muted pequeno legenda">Verde = bateu a meta, amarelo = chegou perto (80% ou mais), vermelho = ficou longe. No saldo de calorias, − é déficit e + é superávit. Dias sem refeições registradas ficam com "—".</div>
+        <div class="muted pequeno legenda">Sono = horas da noite que terminou naquele dia; álcool = doses de 10 g. Verde = bateu a meta, amarelo = chegou perto (80% ou mais), vermelho = ficou longe. No saldo de calorias, − é déficit e + é superávit. Dias sem refeições registradas ficam com "—".</div>
       </section>
     </div>
     <div class="rotulo">Relatório em PDF</div>
@@ -320,6 +327,8 @@
           <label>Duração (min)<input id="t-minutos" type="number" inputmode="numeric" min="1" max="600" placeholder="ex.: 50"></label>
           <label>Local<select id="t-local"><option value="">—</option><option>Interno</option><option>Externo</option></select></label>
         </div>
+        <label class="marcar" id="t-rot-calcular"><input type="checkbox" id="t-calcular"> Calcular as calorias pela atividade e pelos exercícios</label>
+        <div class="calc-kcal escondido" id="t-calc-info"></div>
         <div class="duas">
           <label>Calorias ativas<input id="t-kcal_ativas" type="number" inputmode="numeric" min="0" placeholder="kcal"></label>
           <label>Calorias totais<input id="t-kcal_totais" type="number" inputmode="numeric" min="0" placeholder="kcal"></label>
@@ -340,7 +349,7 @@
           <button class="cinza escondido" type="button" id="t-cancelar">Cancelar</button>
         </div>
       </form>
-      <div class="muted pequeno legenda">Só atividade e duração são obrigatórias. Os números você encontra no relógio ou no app de treino do celular. O treino também aumenta a meta de água do dia.</div>
+      <div class="muted pequeno legenda">Só atividade e duração são obrigatórias. Os números você encontra no relógio ou no app de treino do celular; sem relógio, marque "Calcular as calorias" para o app estimar. O treino também aumenta a meta de água do dia.</div>
     </section>
 
     <div class="rotulo">Treinos recentes</div>
@@ -364,7 +373,81 @@
     <div class="seletor-dia" data-dia-de="suplementacao"></div>
     <section class="card resumo-dia" id="s-resumo"></section>
     <div id="s-lista"></div>
-    <div class="muted pequeno legenda">Toque em <b>Tomar</b> quando tomar a dose (vale a dose do cadastro, que você pode mudar com − e +). Para incluir ou mudar suplementos, use <button class="link" data-ir="cad-suplemento">Cadastro › Suplemento</button>.</div>
+    <div class="muted pequeno legenda">Toque em <b>Tomar</b> quando tomar a dose (vale a dose do cadastro, que você pode mudar com − e +). Toque em <b>Estoque</b> para dizer quanto você tem: cada dose tomada é descontada e o Início avisa quando ficar abaixo de 20%. Para incluir ou mudar suplementos, use <button class="link" data-ir="cad-suplemento">Cadastro › Suplemento</button>.</div>
+  </div>
+
+  <!-- ===== Sono ===== -->
+  <div data-secao="sono" class="escondido">
+    <div class="seletor-dia" data-dia-de="sono"></div>
+    <section class="card resumo-dia" id="sn-resumo"></section>
+    <div class="rotulo" id="sn-rotulo-form">Como foi a noite</div>
+    <section class="card">
+      <form id="form-sono" class="formulario" autocomplete="off">
+        <div class="duas">
+          <label>Fui dormir<input id="sn-deitou" type="time"></label>
+          <label>Acordei<input id="sn-acordou" type="time"></label>
+        </div>
+        <label>Horas de sono<input id="sn-horas" type="number" inputmode="decimal" step="0.25" min="0" max="24" placeholder="calculado pelos horários"></label>
+        <div class="muted pequeno dica-campo" id="sn-dica-horas">Preencha os horários e o app calcula. Se tem relógio, pode digitar o sono total que ele mostrou (ex.: 7,5 = 7h30).</div>
+        <label>Nota da noite <span class="esforco-txt" id="sn-nota-txt">toque para avaliar</span>
+          <div class="notas-sono" id="sn-nota" role="radiogroup" aria-label="Nota da noite de sono"></div>
+        </label>
+        <details class="relogio" id="sn-relogio">
+          <summary>Tenho relógio ou app de sono</summary>
+          <div class="duas">
+            <label>Pontuação do sono<input id="sn-nota_relogio" type="number" inputmode="numeric" min="0" max="100" placeholder="0 a 100"></label>
+            <label>Vezes que acordei<input id="sn-despertares" type="number" inputmode="numeric" min="0" max="50" placeholder="ex.: 2"></label>
+          </div>
+        </details>
+        <label>Observações<input id="sn-obs" placeholder="opcional (ex.: café tarde, calor, barulho)"></label>
+        <div class="form-botoes">
+          <button class="primario" type="submit" id="sn-salvar">Salvar noite</button>
+          <button class="cinza perigo escondido" type="button" id="sn-apagar">Apagar</button>
+        </div>
+      </form>
+    </section>
+    <div class="rotulo">Meta <button class="info" data-info="info-sono" aria-label="De onde vem a meta de sono"><svg><use href="#i-info"/></svg></button></div>
+    <div class="info-texto escondido" id="info-sono">
+      <p><b>Horas:</b> adultos de 18 a 64 anos precisam de 7 a 9 horas por noite, e acima de 65 anos de 7 a 8 horas (National Sleep Foundation, Hirshkowitz e colegas, 2015). A Academia Americana de Medicina do Sono recomenda pelo menos 7 horas para adultos (Watson e colegas, 2015). A meta padrão do app é o meio da faixa da sua idade, e a mínima é o começo da faixa.</p>
+      <p><b>Nota da noite:</b> a mesma escala de 5 pontos do Diário de Sono de Consenso (Carney e colegas, 2012), usado por pesquisadores e médicos do sono: muito ruim, ruim, regular, boa, muito boa.</p>
+      <p><b>Relógio:</b> a pontuação de cada marca é calculada de um jeito diferente; o app só guarda para você comparar as suas noites.</p>
+    </div>
+    <section class="card">
+      <form id="form-meta-sono" class="formulario linha-meta">
+        <label>Horas por noite<input id="sn-meta" type="number" inputmode="decimal" step="0.25" min="4" max="12"></label>
+        <button class="primario escondido" type="submit" id="sn-meta-salvar">Salvar</button>
+      </form>
+      <div class="muted pequeno" id="sn-meta-dica"></div>
+    </section>
+    <div class="rotulo">Últimas 7 noites</div>
+    <section class="card">
+      <div class="tabela-rola"><table class="tabela"><thead><tr><th>Noite</th><th class="num">Sono</th><th class="num">Nota</th><th class="num">Relógio</th></tr></thead><tbody id="sn-tab"></tbody></table></div>
+      <div class="muted pequeno legenda" id="sn-media"></div>
+    </section>
+  </div>
+
+  <!-- ===== Álcool ===== -->
+  <div data-secao="alcool" class="escondido">
+    <div class="rotulo">Esta semana</div>
+    <section class="card" id="al-semana"></section>
+    <div class="seletor-dia" data-dia-de="alcool"></div>
+    <div class="rotulo">Adicionar bebida</div>
+    <div class="escolhas" id="al-bebidas"></div>
+    <div class="rotulo" id="al-rotulo-dia">Bebidas do dia</div>
+    <section class="card card-lista"><ul id="al-lista"></ul></section>
+    <div class="rotulo">Meta máxima <button class="info" data-info="info-alcool" aria-label="Como o álcool é contado"><svg><use href="#i-info"/></svg></button></div>
+    <div class="info-texto escondido" id="info-alcool">
+      <p><b>Dose padrão:</b> 10 g de álcool puro, a medida que o Brasil adotou em dezembro de 2024 (a mesma da OMS). Álcool em gramas = ml × teor alcoólico × 0,789 (a densidade do etanol). Uma lata de cerveja de 350 ml a 5% tem cerca de 14 g, ou seja, 1,4 dose.</p>
+      <p><b>Calorias:</b> o álcool tem cerca de 7 kcal por grama. As calorias de cada bebida vêm da tabela do USDA (FoodData Central) e entram na Dieta, somadas ao que você comeu, para comparar com o gasto do dia.</p>
+      <p><b>Meta:</b> a OMS (2023) diz que nenhuma quantidade de álcool é segura para a saúde. A orientação do Canadá (2023) considera risco baixo até 2 doses de 13,45 g por semana (cerca de 27 g, ou 3 doses brasileiras), risco moderado de 3 a 6 e alto a partir de 7. A meta padrão do app é 3 doses de 10 g por semana; você pode mudar.</p>
+    </div>
+    <section class="card">
+      <form id="form-meta-alcool" class="formulario linha-meta">
+        <label>Máximo de doses por semana<input id="al-meta" type="number" inputmode="decimal" step="0.5" min="0" max="100"></label>
+        <button class="primario escondido" type="submit" id="al-meta-salvar">Salvar</button>
+      </form>
+      <div class="muted pequeno">1 dose = 10 g de álcool puro. A semana vai de segunda a domingo.</div>
+    </section>
   </div>
 
   <!-- ===== Cadastros (treino, exercício, alimento, suplemento) — montado pelo app.js ===== -->
@@ -488,6 +571,7 @@
     <section class="card conta">
       <div id="conta-email"></div>
       <div class="muted pequeno" id="conta-onde"></div>
+      <button class="link" id="btn-acesso">Mudar a forma de acesso</button>
       <button class="link" id="btn-backup">Fazer backup</button>
       <button class="link escondido" id="btn-restaurar">Restaurar backup</button>
       <button class="link" id="btn-sair">Sair</button>
