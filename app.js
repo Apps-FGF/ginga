@@ -34,7 +34,7 @@
       'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra', 'sexo'],
     // tipo = musculacao | cardio (usado na meta de água); atividade = nome escolhido (Corrida, Musculação…)
     Treinos: ['id', 'dia', 'tipo', 'minutos', 'registrado_em', 'treino_id', 'atividade', 'hora', 'local',
-      'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco', 'obs'],
+      'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco', 'obs', 'kcal_estimada'],
     // treinos que a pessoa repete sempre, para registrar com um toque
     'Meus Treinos':    ['id', 'nome', 'atividade', 'minutos', 'local', 'obs', 'registrado_em'],
     // Cadastros (a pessoa monta uma vez e usa no dia a dia)
@@ -54,6 +54,13 @@
     Refeicoes: ['id', 'dia', 'refeicao', 'alimento_id', 'alimento', 'gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'gordura_g', 'fibra_g', 'registrado_em', 'acucar_add_g'],
     // cada linha = uma dose tomada
     'Suplementos Dia': ['id', 'dia', 'horario', 'suplemento_id', 'suplemento', 'unidades', 'mg', 'registrado_em'],
+    // estoque de suplementos: tipo = adicionar (comprei mais) | definir (corrigi o total). unidade = g (pó) ou un (cápsulas, doses…)
+    // o que está no estoque = último "definir" + o que foi adicionado depois − as doses tomadas depois
+    'Estoque Suplementos': ['id', 'suplemento_id', 'tipo', 'quantidade', 'unidade', 'registrado_em', 'obs'],
+    // uma linha por noite; dia = dia em que a pessoa acordou. nota = 1 a 5 (Diário de Sono de Consenso); nota_relogio = 0 a 100
+    Sono: ['id', 'dia', 'deitou', 'acordou', 'horas', 'nota', 'nota_relogio', 'despertares', 'obs', 'registrado_em'],
+    // cada linha = uma ou mais bebidas iguais; etanol_g = ml × teor × 0,789; doses = etanol_g ÷ 10 (dose padrão do Brasil)
+    Alcool: ['id', 'dia', 'hora', 'bebida', 'ml', 'teor_pct', 'etanol_g', 'doses', 'kcal', 'registrado_em', 'quantidade'],
     // escolhas da pessoa: módulos ligados, boas-vindas feita, contatos do relatório, metas
     Preferencias:      ['id', 'chave', 'valor', 'registrado_em'],
   };
@@ -62,6 +69,7 @@
     Agua: 'agua', Metas: 'metas', Perfil: 'perfil', Treinos: 'treinos',
     'Meus Treinos': 'meusTreinos', 'Cad Exercicios': 'cadExercicios', 'Cad Alimentos': 'cadAlimentos', 'Cad Suplementos': 'cadSuplementos',
     Preferencias: 'prefs', 'Treino Exercicios': 'treinoEx', Refeicoes: 'refeicoes', 'Suplementos Dia': 'supDia',
+    'Estoque Suplementos': 'estoqueSup', Sono: 'sono', Alcool: 'alcool',
   };
   const NUMEROS = {
     Agua: ['quantidade_ml'], Metas: ['valor'], Perfil: ['idade', 'peso_kg', 'altura_cm', 'massa_gorda_kg', 'massa_magra_kg', 'imc', 'pct_gordura', 'pct_massa_magra'], Treinos: ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'esforco'], 'Meus Treinos': ['minutos'],
@@ -70,6 +78,9 @@
     'Treino Exercicios': ['ordem', 'series', 'repeticoes', 'carga_kg'],
     Refeicoes: ['gramas', 'kcal', 'proteina_g', 'carbo_g', 'acucar_g', 'acucar_add_g', 'gordura_g', 'fibra_g'],
     'Suplementos Dia': ['unidades', 'mg'],
+    'Estoque Suplementos': ['quantidade'],
+    Sono: ['horas', 'nota', 'nota_relogio', 'despertares'],
+    Alcool: ['ml', 'teor_pct', 'etanol_g', 'doses', 'kcal', 'quantidade'],
   };
   // Abas de leitura (fórmulas) para o painel. O app cria uma vez e não mexe mais.
   const ABAS_RESUMO = {
@@ -392,7 +403,9 @@
       await achaOuCriaPlanilha();
       await enviarFila();
       await baixarTudo();
-      semearCadastros(); // primeira vez desta conta: alimentos e suplementos prontos (sobem na próxima volta)
+      continuarMigracao(); // veio do modo sem conta: junta os dados do aparelho aos do Drive
+      semearCadastros();
+      ligarModulosNovos(); // primeira vez desta conta: alimentos e suplementos prontos (sobem na próxima volta)
       ultimoErro = '';
       guardar.gravar('shape-sinc', Date.now());
     } catch (e) {
@@ -401,6 +414,7 @@
       console.error(e);
     } finally {
       sincronizando = false;
+      concluirMigracao();
       desenhar(); atualizarStatus();
       if (!ultimoErro && estado.fila.length) setTimeout(sincronizar, 500);
     }
@@ -463,6 +477,8 @@
     treino: ['Treino', 'treino', 'home'],
     dieta: ['Dieta', 'dieta', 'home'],
     suplementacao: ['Suplementação', 'suplemento', 'home'],
+    sono: ['Sono', 'sono', 'home'],
+    alcool: ['Álcool', 'alcool', 'home'],
     'cad-treino': ['Meus treinos', 'treino', 'home', 'cadastro'],
     'cad-exercicio': ['Exercícios', 'exercicio', 'home', 'cadastro'],
     'cad-alimento': ['Alimentos', 'dieta', 'home', 'cadastro'],
@@ -476,7 +492,7 @@
 
   function irPara(nome) {
     if (nome !== secao && secao.indexOf('cad-') === 0) limparFormCad();
-    if (nome !== secao && (nome === 'dieta' || nome === 'suplementacao')) diaTela[nome] = hoje();
+    if (nome !== secao && diaTela[nome] !== undefined) diaTela[nome] = hoje();
     fecharFolha();
     secao = SECOES[nome] ? nome : 'home';
     if (MODULO_DA_SECAO[secao] && !moduloAtivo(MODULO_DA_SECAO[secao])) secao = 'home'; // módulo desligado
@@ -513,11 +529,22 @@
     { id: 'treino', nome: 'Treino', ic: 'treino', desc: 'Registre seus treinos e acompanhe a semana.' },
     { id: 'hidratacao', nome: 'Hidratação', ic: 'agua', desc: 'Metas de água pelo seu peso e pelos treinos do dia.' },
     { id: 'dieta', nome: 'Dieta', ic: 'dieta', desc: 'Registre as refeições e veja calorias, proteína e fibra do dia.' },
-    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Marque as doses que tomou de cada suplemento.' },
+    { id: 'suplementacao', nome: 'Suplementação', ic: 'suplemento', desc: 'Marque as doses que tomou e controle o estoque.' },
+    { id: 'sono', nome: 'Sono', ic: 'sono', desc: 'Horas dormidas e nota da noite, com ou sem relógio.' },
+    { id: 'alcool', nome: 'Álcool', ic: 'alcool', desc: 'Doses da semana com meta máxima; as calorias entram na dieta.' },
   ];
+  // módulos que entraram depois (versão 2: sono e álcool). Quem já tinha escolhido os módulos recebe os novos ligados uma vez.
+  const VERSAO_MODULOS = '2';
+  function ligarModulosNovos() {
+    if (!pref('boas_vindas', '') || pref('modulos_v', '') >= VERSAO_MODULOS) return;
+    const v = pref('modulos', null);
+    if (v !== null) { const l = v.split(',').filter(Boolean); ['sono', 'alcool'].forEach((m) => { if (l.indexOf(m) < 0) l.push(m); }); definirPref('modulos', l.join(',')); }
+    definirPref('modulos_v', VERSAO_MODULOS);
+  }
   const MODULO_DA_SECAO = {
     treino: 'treino', 'cad-treino': 'treino', 'cad-exercicio': 'treino', hidratacao: 'hidratacao',
     dieta: 'dieta', 'cad-alimento': 'dieta', suplementacao: 'suplementacao', 'cad-suplemento': 'suplementacao',
+    sono: 'sono', alcool: 'alcool',
   };
   const modulosAtivos = () => { const v = pref('modulos', null); return v === null ? MODULOS.map((m) => m.id) : v.split(',').filter(Boolean); };
   const moduloAtivo = (id) => modulosAtivos().indexOf(id) >= 0;
@@ -791,15 +818,127 @@
     $('t-esforco').dataset.v = v || '';
     $('t-esforco').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(v && Number(b.dataset.v) <= v)));
     $('t-esforco-txt').textContent = v ? v + ' · ' + ESFORCO(v) : 'toque para avaliar';
+    if (typeof atualizarCalculoKcal === 'function') atualizarCalculoKcal();
   }
   function ajustarCampos() {
     const a = ATIV[$('t-atividade').value] || {};
     $('rot-distancia').classList.toggle('apagado', !a.distancia);
   }
-  $('t-atividade').addEventListener('change', ajustarCampos);
+  $('t-atividade').addEventListener('change', () => { ajustarCampos(); atualizarCalculoKcal(); });
+  ['t-minutos', 't-distancia_km', 't-dia'].forEach((id) => $(id).addEventListener('input', () => atualizarCalculoKcal()));
+  $('t-calcular').addEventListener('change', () => {
+    guardar.gravar('shape-calc-kcal', $('t-calcular').checked);
+    if (!$('t-calcular').checked) { $('t-kcal_ativas').value = ''; $('t-kcal_totais').value = ''; } // sem cálculo: em branco para preencher
+    atualizarCalculoKcal();
+  });
+
+  // ---- Calorias estimadas do treino (sem relógio) ----
+  // Compêndio de Atividades Físicas para Adultos 2024 (Herrmann et al., J Sport Health Sci 2024; pacompendium.com).
+  // MET de cada atividade em 4 níveis de esforço: leve (esforço 1–3), moderado (4–6 ou sem nota), vigoroso (7–8), muito vigoroso (9–10).
+  // Gasto em repouso por hora = TMB de Mifflin-St Jeor ÷ 24 (o "MET corrigido" do Compêndio, usando o seu metabolismo);
+  // sem sexo/idade/altura no perfil, usa 1 kcal por kg por hora (o MET padrão).
+  // Calorias totais = MET × repouso × horas. Calorias ativas = (MET − 1) × repouso × horas (tira o que gastaria parado).
+  const MET_ATIV = {
+    'Musculação': [[3.5, '02054'], [3.5, '02054'], [6.0, '02050'], [6.0, '02050']],
+    'Treino funcional': [[3.5, '02034'], [5.0, '02035'], [7.5, '02040'], [7.5, '02040']],
+    'HIIT': [[7.0, '02210'], [7.0, '02210'], [11.0, '02214'], [11.0, '02214']],
+    'Corrida': [[6.0, '12010'], [7.5, '12020'], [9.3, '12050'], [11.0, '12070']],
+    'Caminhada': [[3.0, '17170'], [3.8, '17190'], [4.8, '17200'], [5.5, '17220']],
+    'Ciclismo': [[4.0, '01010'], [6.8, '01020'], [8.0, '01030'], [10.0, '01040']],
+    'Bike ergométrica': [[4.0, '01214'], [6.0, '01220'], [10.8, '01236'], [12.5, '01240']],
+    'Natação': [[5.8, '18240'], [6.0, '18310'], [8.0, '18290'], [9.8, '18230']],
+    'Elíptico': [[5.0, '02048'], [5.0, '02048'], [9.0, '02049'], [9.0, '02049']],
+    'Escada': [[9.3, '02065'], [9.3, '02065'], [9.3, '02065'], [9.3, '02065']],
+    'Remo': [[5.0, '02071'], [7.3, '02070'], [11.0, '02073'], [14.0, '02074']],
+    'Esportes (futebol, tênis…)': [[4.5, '15685'], [7.0, '15610'], [8.0, '15690'], [9.5, '15605']],
+    'Lutas': [[5.3, '15425'], [7.8, '15120'], [10.3, '15430'], [11.3, '15433']],
+    'Dança': [[3.0, '03040'], [3.8, '03070'], [5.5, '03030'], [7.3, '03029']],
+    'Yoga': [[2.3, '02175'], [2.7, '02185'], [3.5, '02180'], [4.0, '02160']],
+    'Pilates': [[1.8, '02103'], [2.8, '02105'], [2.8, '02105'], [2.8, '02105']],
+    'Alongamento / mobilidade': [[2.3, '02101'], [2.3, '02101'], [2.3, '02101'], [2.3, '02101']],
+    // sem código próprio: faixas de intensidade do ACSM (Garber et al., 2011): leve < 3, moderada 3–5,9, vigorosa ≥ 6 MET
+    'Outro': [[2.5, ''], [4.5, ''], [7.0, ''], [9.0, '']],
+  };
+  // pela velocidade (quando tem distância): [km/h até, MET, código]
+  const MET_VELOC = {
+    'Corrida': [[6.9, 6.5, '12028'], [7.9, 7.8, '12029'], [8.6, 8.5, '12030'], [9.5, 9.0, '12045'], [10.4, 9.3, '12050'], [11.0, 10.5, '12060'], [11.7, 11.0, '12070'],
+      [12.5, 11.8, '12080'], [13.4, 12.0, '12090'], [14.1, 12.5, '12100'], [14.8, 13.0, '12110'], [16.6, 14.8, '12120'], [18.5, 16.8, '12130'], [20.1, 18.5, '12132'], [21.7, 19.8, '12134'], [99, 23.0, '12135']],
+    'Caminhada': [[3.9, 2.8, '17152'], [4.4, 3.0, '17170'], [5.5, 3.8, '17190'], [6.3, 4.8, '17200'], [7.1, 5.5, '17220'], [7.9, 7.0, '17230'], [99, 8.5, '17231']],
+    'Ciclismo': [[16.0, 4.0, '01010'], [19.2, 6.8, '01020'], [22.4, 8.0, '01030'], [25.6, 10.0, '01040'], [32.2, 12.0, '01050'], [99, 16.8, '01060']],
+    'Natação': [[2.5, 5.8, '18292'], [3.6, 8.0, '18290'], [99, 10.5, '18280']], // km/h (≈ 41 m/min e 60 m/min)
+  };
+  const nivelEsforco = (v) => (!v ? 1 : v <= 3 ? 0 : v <= 6 ? 1 : v <= 8 ? 2 : 3);
+  const NIVEIS = ['leve', 'moderado', 'vigoroso', 'muito vigoroso'];
+  // exercício de musculação: agachamento e levantamento terra = 5,0 MET (02052); peso do corpo = 3,0 (02056) / 6,5 intenso (02057);
+  // mobilidade = 2,3 (02101); aeróbico = 7,0 (02210); os demais = 3,5 (02054). Esforço 7 ou mais: pelo menos 6,0 (02050).
+  function metExercicio(g, nivel) {
+    const cad = exercicioPorId(g.exercicio_id) || {};
+    const nome = semAcento(g.exercicio + ' ' + (cad.variacao || ''));
+    const grupo = g.grupo || cad.grupo || '';
+    if (grupo === 'Mobilidade') return [2.3, '02101'];
+    if (grupo === 'Aeróbico') return nivel >= 2 ? [11.0, '02214'] : [7.0, '02210'];
+    if ((cad.equipamento || '') === 'Peso do corpo') return nivel >= 2 ? [6.5, '02057'] : [3.0, '02056'];
+    if (/agach|terra|deadlift|stiff|good morning/.test(nome)) return nivel >= 2 ? [6.0, '02050'] : [5.0, '02052'];
+    return nivel >= 2 ? [6.0, '02050'] : [3.5, '02054'];
+  }
+  function estimarKcal(o) {
+    const p = perfilNoDia(o.dia || hoje());
+    if (!p || !(p.peso_kg > 0)) return { erro: 'Preencha o peso no Perfil para o app calcular as calorias.' };
+    if (!(o.minutos > 0)) return { erro: 'Informe a duração para calcular.' };
+    const tmb = tmbDe(p);
+    const repouso = tmb ? tmb / 24 : p.peso_kg; // kcal por hora parado
+    const nivel = nivelEsforco(o.esforco);
+    const tab = MET_ATIV[o.atividade] || MET_ATIV.Outro;
+    let met = tab[nivel][0], codigos = tab[nivel][1] ? [tab[nivel][1]] : [], como = o.atividade + ', esforço ' + NIVEIS[nivel] + (o.esforco ? '' : ' (sem nota de esforço)');
+    const kmh = o.distancia_km > 0 ? o.distancia_km / (o.minutos / 60) : 0;
+    if (kmh && MET_VELOC[o.atividade]) {
+      const f = MET_VELOC[o.atividade].find((x) => kmh <= x[0]);
+      met = f[1]; codigos = [f[2]]; como = o.atividade + ' a ' + numBR(kmh, 1) + ' km/h';
+    } else if (o.atividade === 'Musculação' && o.exercicios && o.exercicios.length) {
+      // média dos METs dos exercícios, pesada pelo número de séries (aquecimento conta metade)
+      let soma = 0, peso = 0; const cods = {};
+      o.exercicios.forEach((g) => g.linhas.forEach((l) => {
+        const series = Number(l.series) || 1; const w = series * (l.tipo === 'aquecimento' ? 0.5 : 1);
+        const mx = l.tipo === 'aquecimento' ? [3.5, '02054'] : metExercicio(g, nivel);
+        soma += mx[0] * w; peso += w; cods[mx[1]] = 1;
+      }));
+      if (peso) { met = Math.round((soma / peso) * 10) / 10; codigos = Object.keys(cods); como = 'Musculação com ' + o.exercicios.length + (o.exercicios.length === 1 ? ' exercício' : ' exercícios') + ', esforço ' + NIVEIS[nivel]; }
+    }
+    const h = o.minutos / 60;
+    return { met, total: Math.round(met * repouso * h), ativas: Math.round(Math.max(0, met - 1) * repouso * h), repouso, tmb, como, codigos, peso: p.peso_kg };
+  }
+  // tempo estimado pelas séries (quando a duração está em branco): cada série ≈ repetições × 3 s + 90 s de descanso
+  // (ACSM, 2009: 1 a 2 min de descanso entre séries para hipertrofia)
+  function minutosPelasSeries(gs) {
+    let seg = 0; gs.forEach((g) => g.linhas.forEach((l) => { seg += (Number(l.series) || 1) * ((Number(l.repeticoes) || 10) * 3 + 90); }));
+    return Math.round(seg / 60);
+  }
+  function atualizarCalculoKcal(inicio) {
+    const ligado = $('t-calcular').checked;
+    const info = $('t-calc-info');
+    ['t-kcal_ativas', 't-kcal_totais'].forEach((id) => { $(id).readOnly = ligado; $(id).classList.toggle('calculado', ligado); });
+    info.classList.toggle('escondido', !ligado);
+    if (!ligado) return;
+    const exs = editorTreino.get();
+    let minutos = Math.round(Number($('t-minutos').value)) || 0;
+    let estimouMin = false;
+    if (!minutos && exs.length) { minutos = minutosPelasSeries(exs); estimouMin = true; }
+    const r = estimarKcal({ atividade: $('t-atividade').value, minutos, distancia_km: Number(String($('t-distancia_km').value).replace(',', '.')) || 0,
+      esforco: Number($('t-esforco').dataset.v) || 0, exercicios: exs, dia: $('t-dia').value || hoje() });
+    info.innerHTML = '';
+    if (r.erro) { info.textContent = r.erro; if (!inicio) { $('t-kcal_ativas').value = ''; $('t-kcal_totais').value = ''; } return; }
+    $('t-kcal_ativas').value = String(r.ativas); $('t-kcal_totais').value = String(r.total);
+    info.appendChild(el('b', '', '≈ ' + num(r.ativas) + ' kcal ativas · ' + num(r.total) + ' kcal totais'));
+    info.appendChild(el('div', '', r.como + ': ' + numBR(r.met, 1) + ' MET' + (r.codigos.length ? ' (Compêndio 2024, código ' + r.codigos.join(', ') + ')' : ' (faixa de intensidade do ACSM)') +
+      ' × ' + num(r.repouso, 0) + ' kcal/h em repouso' + (r.tmb ? ' (seu metabolismo basal ÷ 24)' : ' (1 kcal por kg; complete sexo, idade e altura no Perfil para ficar mais preciso)') +
+      ' × ' + numBR(minutos / 60, 2) + ' h' + (estimouMin ? ' (tempo estimado pelas séries; preencha a duração)' : '') + '.'));
+    info.appendChild(el('div', 'muted', 'Ativas = sem o que você gastaria parado. É uma estimativa: relógio com frequência cardíaca costuma ser mais preciso. A nota de esforço muda o nível. Mudou séries ou repetições? O cálculo acompanha.'));
+  }
 
   let treinoEditando = null;
-  const editorTreino = criarEditorEx($('t-ex')); // exercícios do treino (séries, repetições e carga)
+  let editorPronto = false;
+  const editorTreino = criarEditorEx($('t-ex'), () => { if (editorPronto) atualizarCalculoKcal(); }); // exercícios do treino (séries, repetições e carga)
+  editorPronto = true;
   const CAMPOS_TREINO = ['minutos', 'kcal_ativas', 'kcal_totais', 'distancia_km', 'fc_media', 'obs', 'local', 'hora', 'dia', 'atividade'];
   function preencherFormTreino(t) {
     CAMPOS_TREINO.forEach((c) => { $('t-' + c).value = t && t[c] !== undefined && t[c] !== '' ? String(t[c]) : ''; });
@@ -807,7 +946,10 @@
     if (!$('t-dia').value) $('t-dia').value = hoje();
     marcarEsforco(t && t.esforco ? Number(t.esforco) : '');
     ajustarCampos();
+    // calcular as calorias: no treino já salvo, vale o que foi escolhido nele; no novo, a última escolha da pessoa
+    $('t-calcular').checked = t && t.id ? t.kcal_estimada === 'sim' : !!guardar.ler('shape-calc-kcal', false);
     editorTreino.set(t ? (t._exercicios || (t.id ? exerciciosDe(t.id) : [])) : []);
+    atualizarCalculoKcal(true);
   }
   function limparFormTreino() {
     treinoEditando = null; preencherFormTreino(null);
@@ -825,6 +967,7 @@
   $('form-treino').addEventListener('submit', (e) => {
     e.preventDefault();
     const dia = $('t-dia').value || hoje();
+    if (!$('t-minutos').value && $('t-calcular').checked && editorTreino.get().length) $('t-minutos').value = String(minutosPelasSeries(editorTreino.get()));
     const min = Math.round(Number($('t-minutos').value));
     if (!(min >= 1 && min <= 600)) { avisar('Informe a duração em minutos (1 a 600)'); $('t-minutos').focus(); return; }
     if (dia > hoje()) { avisar('A data não pode ser no futuro'); return; }
@@ -837,6 +980,7 @@
       kcal_ativas: n('t-kcal_ativas') === '' ? '' : Math.round(n('t-kcal_ativas')), kcal_totais: n('t-kcal_totais') === '' ? '' : Math.round(n('t-kcal_totais')),
       distancia_km: (ATIV[atividade] || {}).distancia ? n('t-distancia_km') : '', fc_media: n('t-fc_media') === '' ? '' : Math.round(n('t-fc_media')),
       esforco: Number($('t-esforco').dataset.v) || '', obs: $('t-obs').value.trim(),
+      kcal_estimada: $('t-calcular').checked && $('t-kcal_ativas').value !== '' ? 'sim' : '',
     };
     const modelo = $('t-salvar-modelo').checked;
     const nomeModelo = $('t-nome-modelo').value.trim();
@@ -1397,7 +1541,8 @@
   };
   const resumoTreinoEx = (paiId) => gruposDe(paiId).map(resumoGrupo).join(' · ');
 
-  function criarEditorEx(box) {
+  function criarEditorEx(box, aoMudar) {
+    const mudou = () => { if (aoMudar) aoMudar(); };
     let itens = [];
     box.innerHTML = '';
     const cab = el('div', 'sub-rotulo'); cab.textContent = 'Exercícios'; cab.appendChild(el('span', 'muted', ' (opcional)'));
@@ -1409,7 +1554,7 @@
       const l = el('label', 'mini', rot);
       const i = el('input'); i.type = 'number'; i.inputMode = c === 'carga_kg' ? 'decimal' : 'numeric'; i.min = '0'; i.step = 'any'; i.placeholder = ph;
       i.value = x[c] === '' || x[c] === undefined ? '' : String(x[c]);
-      i.addEventListener('input', () => { const v = String(i.value).replace(',', '.'); x[c] = v === '' ? '' : Math.max(0, Number(v)) || 0; });
+      i.addEventListener('input', () => { const v = String(i.value).replace(',', '.'); x[c] = v === '' ? '' : Math.max(0, Number(v)) || 0; mudou(); });
       l.appendChild(i); return l;
     };
     function desenhar() {
@@ -1462,6 +1607,7 @@
         ul.appendChild(li);
       });
       add.querySelector('span').textContent = itens.length ? 'Adicionar mais exercícios' : 'Adicionar exercícios';
+      mudou();
     }
     add.onclick = () => abrirSeletorEx((e) => {
       const u = ultimoDoExercicio(e.id);
@@ -1658,6 +1804,8 @@
 
   // ---------- Tela inicial ----------
   function desenharHome() {
+    desenharAlertaEstoque();
+    desenharBlocosSonoAlcool();
     const m = metasDoDia(hoje()); const tot = totalDoDia(hoje());
     $('b-agua').textContent = Math.round(tot).toLocaleString('pt-BR') + ' / ' + fmt(m.recomendada);
     $('b-agua-barra').style.width = Math.min(100, m.recomendada ? (tot / m.recomendada) * 100 : 0) + '%';
@@ -1703,6 +1851,8 @@
   function totaisDieta(dia) {
     const r = { n: 0 }; NUTS.forEach((c) => { r[c] = 0; });
     estado.refeicoes.filter((x) => x.dia === dia).forEach((x) => { r.n++; NUTS.forEach((c) => { r[c] += Number(x[c]) || 0; }); });
+    // bebidas alcoólicas: as calorias entram no total do dia (para comparar com o gasto)
+    r.alcool_kcal = kcalAlcoolDia(dia); r.kcal += r.alcool_kcal;
     return r;
   }
   const minutosSemana = (dia) => { const ini = inicioSemana(dia); return estado.treinos.filter((t) => t.dia >= ini && t.dia <= dia).reduce((a, t) => a + (Number(t.minutos) || 0), 0); };
@@ -1720,7 +1870,7 @@
   const kcalTxt = (v) => num(Math.round(v)) + ' kcal';
 
   // seletor de dia (‹ data ›) das telas de dieta e suplementação
-  const diaTela = { dieta: hoje(), suplementacao: hoje() };
+  const diaTela = { dieta: hoje(), suplementacao: hoje(), sono: hoje(), alcool: hoje() };
   function desenharSeletorDia(qual) {
     const box = document.querySelector('[data-dia-de="' + qual + '"]');
     if (diaTela[qual] > hoje()) diaTela[qual] = hoje();
@@ -1759,6 +1909,7 @@
       grade.appendChild(d);
     };
     item('Calorias', t.kcal, 'kcal', null, 'destaque');
+    if (t.alcool_kcal) grade.lastChild.appendChild(el('small', 'rn-meta', 'inclui ' + num(t.alcool_kcal) + ' de álcool'));
     item('Proteína', t.proteina_g, 'g', metas.proteina);
     item('Fibra', t.fibra_g, 'g', metas.fibra);
     item('Carboidrato', t.carbo_g, 'g');
@@ -1867,10 +2018,17 @@
       c.appendChild(el('div', 'qtd-nome', nome));
       const f = el('form', 'formulario');
       const l = el('label', '', 'Quantidade (g)');
-      const i = el('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '1'; i.step = 'any'; i.value = x ? String(x.gramas) : '100';
+      const i = el('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '1'; i.step = 'any'; i.value = x ? String(x.gramas) : ''; i.placeholder = '0';
       l.appendChild(i); f.appendChild(l);
-      const rap = el('div', 'escolhas');
-      [30, 50, 100, 150, 200, 300].forEach((g) => { const b = el('button', '', g + ' g'); b.type = 'button'; b.onclick = () => { i.value = g; prev(); }; rap.appendChild(b); });
+      // como na hidratação: cada toque SOMA à quantidade (ex.: +100 +30 +5 = 135 g)
+      const rap = el('div', 'botoes botoes-soma');
+      [5, 10, 30, 50, 100].forEach((g) => {
+        const b = el('button', 'cinza', '+' + g + ' g'); b.type = 'button';
+        b.onclick = () => { const atual = Number(String(i.value).replace(',', '.')) || 0; i.value = String(Math.round((atual + g) * 10) / 10); prev(); };
+        rap.appendChild(b);
+      });
+      const zera = el('button', 'cinza zerar', 'Zerar'); zera.type = 'button'; zera.onclick = () => { i.value = ''; prev(); };
+      rap.appendChild(zera);
       f.appendChild(rap);
       const pv = el('div', 'nutri'); f.appendChild(pv);
       function prev() {
@@ -1906,7 +2064,7 @@
         salvou(x ? 'Quantidade alterada' : nome.split(',')[0] + ' · ' + num(g) + ' g');
       };
       c.appendChild(f);
-      setTimeout(() => { i.focus(); i.select(); }, 80);
+      if (x) setTimeout(() => { i.focus(); i.select(); }, 80); // novo: começa do zero e a pessoa soma pelos botões
     });
   }
 
@@ -1936,6 +2094,7 @@
       doH.forEach((sp) => {
         const li = el('li', 'li-sup');
         const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', sp.nome)); t.appendChild(el('small', '', doseSup(sp) || 'dose não informada'));
+        t.appendChild(linhaEstoque(sp));
         li.appendChild(t);
         const meus = doses.filter((x) => x.suplemento_id === sp.id);
         const ac = el('div', 'sup-acoes');
@@ -1968,6 +2127,392 @@
       });
       card.appendChild(ul); box.appendChild(card);
     });
+  }
+
+  // ---------- Sono ----------
+  // Faixas de horas por noite: National Sleep Foundation (Hirshkowitz et al., 2015): 14–17 anos 8–10 h, 18–64 anos 7–9 h,
+  // 65+ 7–8 h. AASM/SRS (Watson et al., 2015): adultos, 7 h ou mais. Meta padrão = meio da faixa; mínima = começo da faixa.
+  // Nota da noite: escala de 5 pontos do Diário de Sono de Consenso (Carney et al., 2012).
+  const NOTAS_SONO = ['Muito ruim', 'Ruim', 'Regular', 'Boa', 'Muito boa'];
+  const horasTxt = (h) => { if (!(h > 0)) return '—'; const m = Math.round(h * 60); return Math.floor(m / 60) + 'h' + (m % 60 ? dd(m % 60) : ''); };
+  function metaSono(dia) {
+    const p = perfilNoDia(dia || hoje()); const idade = p && Number(p.idade);
+    const faixa = idade && idade < 18 ? [8, 10] : idade >= 65 ? [7, 8] : [7, 9];
+    const escolhida = prefNum('meta_sono_h');
+    return { minima: faixa[0], maxima: faixa[1], meta: escolhida || (faixa[0] + faixa[1]) / 2, padrao: (faixa[0] + faixa[1]) / 2, escolhida: !!escolhida };
+  }
+  const sonoDoDia = (dia) => { const l = estado.sono.filter((x) => x.dia === dia).sort((a, b) => (a.registrado_em < b.registrado_em ? -1 : 1)); return l.length ? l[l.length - 1] : null; };
+  const sitSono = (h, m) => (!(h > 0) ? null : h >= m.meta ? 'excelente' : h >= m.minima ? 'bom' : 'ruim');
+  function horasEntre(de, ate) {
+    if (!de || !ate) return null;
+    const [h1, m1] = de.split(':').map(Number), [h2, m2] = ate.split(':').map(Number);
+    let min = (h2 * 60 + m2) - (h1 * 60 + m1); if (min <= 0) min += 1440;
+    return Math.round(min / 15) / 4; // arredonda para 15 min
+  }
+  (function montarNotasSono() {
+    const box = $('sn-nota');
+    NOTAS_SONO.forEach((n, k) => {
+      const b = el('button', 'n' + (k + 1), String(k + 1)); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', n); b.dataset.v = k + 1;
+      b.onclick = () => marcarNotaSono(Number(box.dataset.v) === k + 1 ? '' : k + 1);
+      box.appendChild(b);
+    });
+  })();
+  function marcarNotaSono(v) {
+    $('sn-nota').dataset.v = v || '';
+    $('sn-nota').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.v) === Number(v))));
+    $('sn-nota-txt').textContent = v ? v + ' · ' + NOTAS_SONO[v - 1] : 'toque para avaliar';
+  }
+  let sonoDiaForm = null;
+  function preencherFormSono(dia) {
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-sono') && sonoDiaForm === dia) return;
+    sonoDiaForm = dia;
+    const r = sonoDoDia(dia);
+    ['deitou', 'acordou', 'horas', 'nota_relogio', 'despertares', 'obs'].forEach((c) => { $('sn-' + c).value = r && r[c] !== '' && r[c] !== undefined ? String(r[c]) : ''; });
+    $('sn-horas').dataset.manual = r && r.horas && horasEntre(r.deitou, r.acordou) !== r.horas ? '1' : '';
+    marcarNotaSono(r && r.nota ? Number(r.nota) : '');
+    $('sn-relogio').open = !!(r && (r.nota_relogio !== '' || r.despertares !== ''));
+    $('sn-salvar').textContent = r ? 'Salvar alterações' : 'Salvar noite';
+    $('sn-apagar').classList.toggle('escondido', !r);
+  }
+  function calcHorasSono() {
+    if ($('sn-horas').dataset.manual && $('sn-horas').value) return;
+    const h = horasEntre($('sn-deitou').value, $('sn-acordou').value);
+    if (h) $('sn-horas').value = String(h);
+  }
+  $('sn-deitou').addEventListener('change', calcHorasSono);
+  $('sn-acordou').addEventListener('change', calcHorasSono);
+  $('sn-horas').addEventListener('input', () => { $('sn-horas').dataset.manual = $('sn-horas').value ? '1' : ''; });
+  $('form-sono').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const dia = diaTela.sono;
+    const h = Number(String($('sn-horas').value).replace(',', '.')) || 0;
+    const nota = Number($('sn-nota').dataset.v) || '';
+    if ($('sn-horas').value && !(h > 0 && h <= 24)) { avisar('Horas de sono: entre 0 e 24'); $('sn-horas').focus(); return; }
+    if (!h && !nota) { avisar('Informe as horas de sono ou a nota da noite'); return; }
+    const nr = String($('sn-nota_relogio').value).trim(), dp = String($('sn-despertares').value).trim();
+    if (nr && !(Number(nr) >= 0 && Number(nr) <= 100)) { avisar('Pontuação do relógio: de 0 a 100'); return; }
+    const novo = { id: novoId(), dia, deitou: $('sn-deitou').value, acordou: $('sn-acordou').value, horas: h || '', nota,
+      nota_relogio: nr === '' ? '' : Math.round(Number(nr)), despertares: dp === '' ? '' : Math.max(0, Math.round(Number(dp))), obs: $('sn-obs').value.trim(), registrado_em: new Date().toISOString() };
+    const antigos = estado.sono.filter((x) => x.dia === dia);
+    emLoteDe(() => { antigos.forEach((x) => remover('Sono', x.id)); registrar('Sono', novo); });
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    sonoDiaForm = null;
+    salvou('Noite salva' + (h ? ' · ' + horasTxt(h) : ''));
+  });
+  $('sn-apagar').onclick = () => {
+    const dia = diaTela.sono;
+    if (!confirm('Apagar o registro desta noite?')) return;
+    emLoteDe(() => estado.sono.filter((x) => x.dia === dia).forEach((x) => remover('Sono', x.id)));
+    sonoDiaForm = null; salvou('Noite apagada');
+  };
+  ['input', 'change'].forEach((ev) => $('form-meta-sono').addEventListener(ev, () => $('sn-meta-salvar').classList.remove('escondido')));
+  $('form-meta-sono').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = String($('sn-meta').value).replace(',', '.').trim();
+    if (v && !(Number(v) >= 4 && Number(v) <= 12)) { avisar('Meta de sono: entre 4 e 12 horas'); return; }
+    if (v !== pref('meta_sono_h', '')) definirPref('meta_sono_h', v);
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    $('sn-meta-salvar').classList.add('escondido'); salvou('Meta de sono salva');
+  });
+  function desenharSono() {
+    desenharSeletorDia('sono');
+    const dia = diaTela.sono; const m = metaSono(dia); const r = sonoDoDia(dia);
+    $('sn-rotulo-form').textContent = 'Noite de ' + semanaDe(somaDias(dia, -1)) + ' para ' + semanaDe(dia) + ' (' + diaCurto(dia) + ')';
+    const box = $('sn-resumo'); box.innerHTML = '';
+    const big = el('div', 'sup-resumo');
+    big.appendChild(el('b', '', r && r.horas ? horasTxt(r.horas) : '—'));
+    big.appendChild(el('span', '', r ? (r.nota ? 'noite ' + NOTAS_SONO[r.nota - 1].toLowerCase() : 'sem nota') : 'noite ainda não registrada'));
+    const sit = r ? sitSono(r.horas, m) : null;
+    if (sit) big.appendChild(chip(sit, sit === 'excelente' ? 'Meta batida' : sit === 'bom' ? 'Dentro da faixa' : 'Pouco sono'));
+    box.appendChild(big);
+    const barra = el('i', 'mini-barra larga'); const f = el('i'); f.style.width = Math.min(100, r && r.horas ? (r.horas / m.meta) * 100 : 0) + '%'; f.className = 'enche-' + (sit || 'ruim'); barra.appendChild(f); box.appendChild(barra);
+    box.appendChild(el('div', 'muted pequeno', 'Meta ' + horasTxt(m.meta) + ' · mínima ' + horasTxt(m.minima) + ' (faixa de ' + m.minima + ' a ' + m.maxima + ' h para a sua idade)'));
+    preencherFormSono(dia);
+    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-meta-sono'))) {
+      $('sn-meta').value = pref('meta_sono_h', ''); $('sn-meta').placeholder = String(m.padrao).replace('.', ',');
+      $('sn-meta-salvar').classList.add('escondido');
+    }
+    $('sn-meta-dica').textContent = 'Em branco = ' + horasTxt(m.padrao) + ', o meio da faixa recomendada para a sua idade' + (perfilNoDia(dia) && perfilNoDia(dia).idade ? '' : ' (informe a idade no Perfil; sem ela uso 18 a 64 anos)') + '.';
+    const tb = $('sn-tab'); tb.innerHTML = '';
+    let soma = 0, n = 0, somaNota = 0, nNota = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = somaDias(hoje(), -i); const x = sonoDoDia(d); const md = metaSono(d);
+      const tr = el('tr', d === dia ? 'hoje' : '');
+      tr.appendChild(el('td', '', i === 0 ? 'hoje' : semanaDe(d) + ' ' + diaCurto(d)));
+      const s2 = x ? sitSono(x.horas, md) : null;
+      tr.appendChild(el('td', 'num' + (s2 ? ' t-' + { excelente: 'exc', bom: 'bom', ruim: 'ruim' }[s2] : ''), x && x.horas ? horasTxt(x.horas) : '—'));
+      tr.appendChild(el('td', 'num', x && x.nota ? x.nota + ' · ' + NOTAS_SONO[x.nota - 1].toLowerCase() : '—'));
+      tr.appendChild(el('td', 'num', x && x.nota_relogio !== '' && x.nota_relogio !== undefined ? String(x.nota_relogio) : '—'));
+      tr.onclick = () => { diaTela.sono = d; sonoDiaForm = null; desenhar(); };
+      tb.appendChild(tr);
+      if (x && x.horas) { soma += x.horas; n++; } if (x && x.nota) { somaNota += x.nota; nNota++; }
+    }
+    $('sn-media').textContent = n || nNota ? 'Média: ' + (n ? horasTxt(soma / n) + ' por noite' : '') + (n && nNota ? ' · ' : '') + (nNota ? 'nota ' + numBR(somaNota / nNota, 1) : '') + '. Toque numa noite para ver ou mudar.'
+      : 'Registre suas noites para ver a média. Toque numa noite para preencher.';
+  }
+
+  // ---------- Álcool ----------
+  // Dose padrão = 10 g de álcool puro (adotada pelo Brasil em dez/2024, igual à OMS). Etanol (g) = ml × teor × 0,789.
+  // Calorias por 100 ml: USDA FoodData Central (cerveja comum 43; vinho tinto 85; vinho branco 82; destilado 40% ≈ 231 kcal/100 g
+  // ≈ 220/100 ml). Caipirinha: 50 ml de cachaça + ~20 g de açúcar + limão ≈ 200 kcal em 250 ml. "Outra": só o álcool, 7,1 kcal/g.
+  const DOSE_G = 10;
+  const BEBIDAS = [
+    { nome: 'Cerveja lata', ml: 350, teor: 5, k: 43 }, { nome: 'Cerveja long neck', ml: 355, teor: 5, k: 43 },
+    { nome: 'Chope', ml: 300, teor: 5, k: 43 }, { nome: 'Cerveja 600 ml', ml: 600, teor: 5, k: 43 },
+    { nome: 'Vinho tinto', ml: 150, teor: 13, k: 85 }, { nome: 'Vinho branco / espumante', ml: 150, teor: 12, k: 82 },
+    { nome: 'Destilado (dose)', ml: 50, teor: 40, k: 220, obs: 'cachaça, vodca, uísque, gin' },
+    { nome: 'Caipirinha', ml: 250, teor: 8, k: 80 }, { nome: 'Drink / coquetel', ml: 200, teor: 10, k: 90 },
+    { nome: 'Outra', ml: '', teor: '', k: null },
+  ];
+  const etanolDe = (ml, teor) => Math.round((Number(ml) || 0) * (Number(teor) || 0) / 100 * 0.789 * 10) / 10;
+  const metaAlcool = () => { const v = prefNum('meta_alcool_doses'); return v === null ? 3 : v; };
+  function semanaAlcool(dia) {
+    const ini = inicioSemana(dia), fim = somaDias(ini, 6);
+    const l = estado.alcool.filter((x) => x.dia >= ini && x.dia <= fim);
+    return { ini, fim, doses: l.reduce((a, x) => a + (Number(x.doses) || 0), 0), kcal: l.reduce((a, x) => a + (Number(x.kcal) || 0), 0), g: l.reduce((a, x) => a + (Number(x.etanol_g) || 0), 0), n: l.length };
+  }
+  const sitAlcool = (doses, meta) => (doses > meta ? 'ruim' : meta > 0 && doses >= meta * 0.8 && doses > 0 ? 'bom' : 'excelente');
+  const kcalAlcoolDia = (dia) => estado.alcool.filter((x) => x.dia === dia).reduce((a, x) => a + (Number(x.kcal) || 0), 0);
+  const dosesDia = (dia) => estado.alcool.filter((x) => x.dia === dia).reduce((a, x) => a + (Number(x.doses) || 0), 0);
+
+  function abrirBebida(b, linha) {
+    abrirFolha(linha ? linha.bebida : b.nome, (c) => {
+      const f = el('form', 'formulario');
+      let n = linha ? Number(linha.quantidade) || 1 : 1;
+      const lq = el('label', '', 'Quantas'); const step = el('div', 'passo passo-grande');
+      const menos = el('button', '', '−'); menos.type = 'button'; const qt = el('span', '', String(n)); const mais = el('button', '', '+'); mais.type = 'button';
+      menos.onclick = () => { n = Math.max(1, n - 1); qt.textContent = n; prev(); }; mais.onclick = () => { n = Math.min(30, n + 1); qt.textContent = n; prev(); };
+      step.appendChild(menos); step.appendChild(qt); step.appendChild(mais); lq.appendChild(step); f.appendChild(lq);
+      const duas = el('div', 'duas');
+      const lm = el('label', '', 'Cada uma (ml)'); const im = el('input'); im.type = 'number'; im.inputMode = 'numeric'; im.min = '1'; im.value = linha ? String(linha.ml) : String(b.ml); im.placeholder = 'ex.: 350'; lm.appendChild(im);
+      const lt = el('label', '', 'Teor alcoólico (%)'); const it = el('input'); it.type = 'number'; it.inputMode = 'decimal'; it.step = 'any'; it.min = '0'; it.max = '96'; it.value = linha ? String(linha.teor_pct) : String(b.teor); it.placeholder = 'veja o rótulo'; lt.appendChild(it);
+      duas.appendChild(lm); duas.appendChild(lt); f.appendChild(duas);
+      const lk = el('label', '', 'Calorias (total)'); const ik = el('input'); ik.type = 'number'; ik.inputMode = 'numeric'; ik.min = '0'; lk.appendChild(ik); f.appendChild(lk);
+      let kcalManual = false;
+      if (linha) ik.value = String(linha.kcal);
+      ik.addEventListener('input', () => { kcalManual = ik.value !== ''; prev(); });
+      const lh = el('label', '', 'Hora'); const ih = el('input'); ih.type = 'time'; const d0 = new Date(); ih.value = linha ? linha.hora : dd(d0.getHours()) + ':' + dd(d0.getMinutes()); lh.appendChild(ih); f.appendChild(lh);
+      const pv = el('div', 'nutri tres'); f.appendChild(pv);
+      const kcalCalc = () => { const ml = Number(im.value) || 0; return b && b.k ? Math.round(b.k * ml / 100 * n) : Math.round(etanolDe(ml * n, it.value) * 7.1); };
+      function prev() {
+        const g = etanolDe((Number(im.value) || 0) * n, it.value);
+        if (!kcalManual) ik.value = String(kcalCalc());
+        ik.placeholder = String(kcalCalc());
+        pv.innerHTML = '';
+        [[numBR(g, 1) + ' g', 'Álcool puro'], [numBR(g / DOSE_G, 1), 'Doses (10 g)'], [num(Number(ik.value) || 0) + ' kcal', 'Calorias']].forEach(([v, rot]) => { const d = el('div'); d.appendChild(el('b', '', v)); d.appendChild(el('small', '', rot)); pv.appendChild(d); });
+      }
+      if (linha && Math.abs(Number(linha.kcal) - kcalCalc()) > 1) kcalManual = true; // a pessoa tinha mudado as calorias à mão
+      [im, it].forEach((x) => x.addEventListener('input', prev)); prev();
+      if (b && !b.k) f.appendChild(el('div', 'muted pequeno dica-campo', 'Para "Outra", as calorias contam só o álcool (7,1 kcal por grama). Se a bebida tem açúcar, aumente as calorias.'));
+      const bs = el('div', 'form-botoes');
+      const ok = el('button', 'primario', linha ? 'Salvar' : 'Adicionar'); ok.type = 'submit'; bs.appendChild(ok);
+      if (linha) { const ap = el('button', 'cinza perigo', 'Apagar'); ap.type = 'button'; ap.onclick = () => { remover('Alcool', linha.id); fecharFolha(); salvou('Bebida apagada'); }; bs.appendChild(ap); }
+      f.appendChild(bs);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const ml = Math.round(Number(im.value) || 0), teor = Number(String(it.value).replace(',', '.'));
+        if (!(ml > 0 && ml <= 5000)) { avisar('Informe o volume em ml'); im.focus(); return; }
+        if (!(teor >= 0 && teor <= 96) || it.value === '') { avisar('Informe o teor alcoólico (%)'); it.focus(); return; }
+        const g = etanolDe(ml * n, teor);
+        const nova = { id: linha ? linha.id : novoId(), dia: linha ? linha.dia : diaTela.alcool, hora: ih.value, bebida: linha ? linha.bebida : b.nome, ml, teor_pct: teor,
+          etanol_g: g, doses: Math.round(g / DOSE_G * 100) / 100, kcal: Math.round(Number(ik.value) || kcalCalc()), registrado_em: linha ? linha.registrado_em : new Date().toISOString(), quantidade: n };
+        emLoteDe(() => { if (linha) remover('Alcool', linha.id); registrar('Alcool', nova); });
+        fecharFolha(); salvou((n > 1 ? n + '× ' : '') + nova.bebida + ' · ' + numBR(nova.doses, 1) + ' dose' + (nova.doses >= 2 ? 's' : ''));
+      };
+      c.appendChild(f);
+    });
+  }
+  function quadroSemanaAlcool(box, dia) {
+    const w = semanaAlcool(dia); const meta = metaAlcool(); const sit = sitAlcool(w.doses, meta);
+    box.innerHTML = '';
+    const big = el('div', 'sup-resumo');
+    big.appendChild(el('b', '', numBR(w.doses, 1) + ' de ' + numBR(meta, 1)));
+    big.appendChild(el('span', '', 'doses na semana (' + diaCurto(w.ini) + ' a ' + diaCurto(w.fim) + ')'));
+    big.appendChild(chip(sit, sit === 'ruim' ? 'Acima da meta' : sit === 'bom' ? 'Perto do limite' : 'Dentro da meta'));
+    box.appendChild(big);
+    const barra = el('i', 'mini-barra larga'); const f = el('i'); f.style.width = Math.min(100, meta ? (w.doses / meta) * 100 : (w.doses ? 100 : 0)) + '%'; f.className = 'enche-' + sit; barra.appendChild(f); box.appendChild(barra);
+    box.appendChild(el('div', 'muted pequeno', numBR(w.g, 0) + ' g de álcool · ' + kcalTxt(w.kcal) + ' na semana' + (w.doses > meta ? ' · passou ' + numBR(w.doses - meta, 1) + ' dose(s) da meta' : meta > w.doses ? ' · ainda cabem ' + numBR(meta - w.doses, 1) : '')));
+  }
+  function desenharAlcool() {
+    const dia = diaTela.alcool;
+    quadroSemanaAlcool($('al-semana'), dia);
+    desenharSeletorDia('alcool');
+    const bx = $('al-bebidas'); bx.innerHTML = '';
+    BEBIDAS.forEach((b) => { const x = el('button', '', '+ ' + b.nome); x.type = 'button'; x.onclick = () => abrirBebida(b); bx.appendChild(x); });
+    const l = estado.alcool.filter((x) => x.dia === dia).sort((a, b) => ((a.hora || '') < (b.hora || '') ? -1 : 1));
+    $('al-rotulo-dia').textContent = 'Bebidas do dia' + (l.length ? ' · ' + numBR(dosesDia(dia), 1) + ' doses · ' + kcalTxt(kcalAlcoolDia(dia)) : '');
+    const ul = $('al-lista'); ul.innerHTML = '';
+    if (!l.length) ul.appendChild(el('li', 'vazio', 'Nenhuma bebida neste dia.'));
+    l.forEach((x) => {
+      const li = el('li', 'item-clica');
+      const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', (x.quantidade > 1 ? x.quantidade + '× ' : '') + x.bebida));
+      t.appendChild(el('small', '', [x.hora, num(x.ml) + ' ml a ' + numBR(x.teor_pct, 1) + '%', numBR(x.etanol_g, 1) + ' g de álcool', numBR(x.doses, 1) + ' dose' + (x.doses >= 2 ? 's' : ''), kcalTxt(x.kcal)].filter(Boolean).join(' · ')));
+      li.appendChild(t); li.appendChild(el('span', 'marca-escolha', '›'));
+      li.onclick = () => abrirBebida(BEBIDAS.find((b) => b.nome === x.bebida) || BEBIDAS[BEBIDAS.length - 1], x);
+      ul.appendChild(li);
+    });
+    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#form-meta-alcool'))) {
+      $('al-meta').value = pref('meta_alcool_doses', ''); $('al-meta').placeholder = '3'; $('al-meta-salvar').classList.add('escondido');
+    }
+  }
+  ['input', 'change'].forEach((ev) => $('form-meta-alcool').addEventListener(ev, () => $('al-meta-salvar').classList.remove('escondido')));
+  $('form-meta-alcool').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = String($('al-meta').value).replace(',', '.').trim();
+    if (v && !(Number(v) >= 0 && Number(v) <= 100)) { avisar('Meta: de 0 a 100 doses por semana'); return; }
+    if (v !== pref('meta_alcool_doses', '')) definirPref('meta_alcool_doses', v);
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    $('al-meta-salvar').classList.add('escondido'); salvou('Meta de álcool salva');
+  });
+
+  function desenharBlocosSonoAlcool() {
+    const ontem = sonoDoDia(hoje()); const m = metaSono(hoje());
+    $('b-sono').textContent = ontem ? (ontem.horas ? horasTxt(ontem.horas) : '') + (ontem.horas && ontem.nota ? ' · ' : '') + (ontem.nota ? NOTAS_SONO[ontem.nota - 1].toLowerCase() : '') : 'registre a noite';
+    const bs = $('b-sono-barra'); bs.style.width = Math.min(100, ontem && ontem.horas ? (ontem.horas / m.meta) * 100 : 0) + '%';
+    bs.className = ontem && ontem.horas ? 'enche-' + sitSono(ontem.horas, m) : '';
+    const w = semanaAlcool(hoje()); const meta = metaAlcool();
+    $('b-alcool').textContent = numBR(w.doses, 1) + ' de ' + numBR(meta, 1) + ' doses/sem.';
+    const ba = $('b-alcool-barra'); ba.style.width = Math.min(100, meta ? (w.doses / meta) * 100 : (w.doses ? 100 : 0)) + '%';
+    ba.className = 'enche-' + sitAlcool(w.doses, meta);
+  }
+
+  // ---------- Estoque de suplementos ----------
+  // Pó com mg por medida: o estoque é em gramas (5 g de creatina = 5000 mg). O resto: em unidades (cápsulas, doses…).
+  // Estoque atual = último "definir" (ou a primeira compra) + compras depois − doses tomadas depois. 100% = o que havia logo
+  // depois da última compra ou correção; abaixo de 20% o Início avisa.
+  const unidadeEstoque = (sp) => (sp.forma === 'Pó' && Number(sp.mg_unidade) > 0 ? 'g' : 'un');
+  const nomeUnidade = (sp, n) => { if (unidadeEstoque(sp) === 'g') return 'g'; const u = UNID_FORMA[sp.forma] || ['unidade', 'unidades']; return u[Math.abs(n - 1) < 1e-9 ? 0 : 1]; };
+  const qtdEstoque = (sp, v) => numBR(v, unidadeEstoque(sp) === 'g' ? (v < 10 ? 1 : 0) : (v % 1 ? 1 : 0)) + ' ' + nomeUnidade(sp, v);
+  const LIMITE_ESTOQUE = 0.2;
+  function consumoDose(sp, x) { return unidadeEstoque(sp) === 'g' ? (Number(x.mg) || 0) / 1000 : Number(x.unidades) || 0; }
+  function consumoEntre(sp, de, ate) {
+    return estado.supDia.filter((x) => x.suplemento_id === sp.id && x.registrado_em >= de && (!ate || x.registrado_em < ate)).reduce((a, x) => a + consumoDose(sp, x), 0);
+  }
+  function estoqueDe(sp) {
+    const es = estado.estoqueSup.filter((e) => e.suplemento_id === sp.id).sort((a, b) => (a.registrado_em < b.registrado_em ? -1 : 1));
+    if (!es.length) return null;
+    let k = -1; es.forEach((e, j) => { if (e.tipo === 'definir') k = j; });
+    const ini = k >= 0 ? k : 0;
+    let nivel = Number(es[ini].quantidade) || 0, ref = nivel, t = es[ini].registrado_em;
+    es.slice(ini + 1).forEach((e) => {
+      nivel = Math.max(0, nivel - consumoEntre(sp, t, e.registrado_em)) + (Number(e.quantidade) || 0);
+      ref = nivel; t = e.registrado_em;
+    });
+    const atual = Math.max(0, nivel - consumoEntre(sp, t, null));
+    // consumo por dia: média dos últimos 14 dias; sem doses nesse tempo, a dose do cadastro (1 por dia)
+    const desde = new Date(Date.now() - 14 * 86400000).toISOString();
+    const recente = consumoEntre(sp, desde, null) / 14;
+    const doseCad = unidadeEstoque(sp) === 'g' ? (Number(sp.mg_unidade) || 0) * (Number(sp.unidades_dose) || 1) / 1000 : Number(sp.unidades_dose) || 1;
+    const porDia = recente > 0 ? recente : doseCad;
+    return { atual, ref, pct: ref > 0 ? atual / ref : null, dias: porDia > 0 ? Math.floor(atual / porDia) : null, unidade: unidadeEstoque(sp), entradas: es };
+  }
+  const estoqueBaixo = () => listaDe('Cad Suplementos').map((sp) => ({ sp, e: estoqueDe(sp) })).filter((o) => o.e && o.e.pct !== null && o.e.pct < LIMITE_ESTOQUE);
+
+  function linhaEstoque(sp) {
+    const e = estoqueDe(sp);
+    const w = el('div', 'estoque-linha');
+    const b = el('button', 'link', e ? 'Estoque' : '+ Controlar estoque'); b.type = 'button';
+    b.onclick = () => abrirEstoque(sp);
+    if (e) {
+      const baixo = e.pct !== null && e.pct < LIMITE_ESTOQUE;
+      w.classList.toggle('baixo', baixo);
+      w.appendChild(el('span', 'est-txt', (e.atual <= 0 ? 'Acabou' : qtdEstoque(sp, e.atual)) + (e.pct !== null ? ' · ' + Math.round(e.pct * 100) + '%' : '') +
+        (e.atual > 0 && e.dias !== null ? ' · ≈ ' + e.dias + (e.dias === 1 ? ' dia' : ' dias') : '')));
+      const barra = el('i', 'mini-barra'); const f = el('i'); f.style.width = Math.min(100, (e.pct || 0) * 100) + '%';
+      f.className = 'enche-' + (e.pct === null ? 'neutro' : e.pct < LIMITE_ESTOQUE ? 'ruim' : e.pct < 0.4 ? 'bom' : 'excelente');
+      barra.appendChild(f); w.appendChild(barra);
+    }
+    w.appendChild(b);
+    return w;
+  }
+
+  function abrirEstoque(sp) {
+    const un = unidadeEstoque(sp);
+    abrirFolha('Estoque: ' + sp.nome, (c) => {
+      const e = estoqueDe(sp);
+      const topo = el('div', 'est-topo');
+      topo.appendChild(el('b', '', e ? (e.atual <= 0 ? 'Acabou' : qtdEstoque(sp, e.atual)) : 'Sem controle ainda'));
+      topo.appendChild(el('small', 'muted', e ? (e.pct !== null ? Math.round(e.pct * 100) + '% do que havia na última compra' : '') + (e.atual > 0 && e.dias !== null ? ' · dura cerca de ' + e.dias + (e.dias === 1 ? ' dia' : ' dias') : '')
+        : 'Diga quanto você tem e o app desconta cada dose tomada.'));
+      c.appendChild(topo);
+      if (sp.forma === 'Pó' && !(Number(sp.mg_unidade) > 0)) {
+        c.appendChild(el('div', 'muted pequeno dica-campo alerta', 'Para controlar em gramas, informe no cadastro quantos mg tem cada medida (ex.: creatina 5 g = 5000 mg). Até lá, o estoque é contado em medidas.'));
+      }
+      const f = el('form', 'formulario');
+      const l = el('label', '', e ? 'Comprei mais (' + (un === 'g' ? 'gramas' : nomeUnidade(sp, 2)) + ')' : 'Quanto tenho agora (' + (un === 'g' ? 'gramas' : nomeUnidade(sp, 2)) + ')');
+      const i = el('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '0'; i.step = 'any'; i.placeholder = un === 'g' ? 'ex.: 300' : 'ex.: 60';
+      l.appendChild(i); f.appendChild(l);
+      const rap = el('div', 'botoes botoes-soma');
+      (un === 'g' ? [50, 100, 250, 300, 500, 1000] : [10, 30, 60, 90, 120, 180]).forEach((q) => {
+        const b = el('button', 'cinza', '+' + numBR(q, 0) + (un === 'g' ? ' g' : '')); b.type = 'button';
+        b.onclick = () => { i.value = String((Number(String(i.value).replace(',', '.')) || 0) + q); };
+        rap.appendChild(b);
+      });
+      f.appendChild(rap);
+      const bs = el('div', 'form-botoes');
+      const ok = el('button', 'primario', e ? 'Adicionar ao estoque' : 'Começar a controlar'); ok.type = 'submit'; bs.appendChild(ok);
+      f.appendChild(bs);
+      const grava = (tipo, q) => {
+        registrar('Estoque Suplementos', { id: novoId(), suplemento_id: sp.id, tipo, quantidade: q, unidade: un, registrado_em: new Date().toISOString(), obs: '' });
+        fecharFolha(); salvou(tipo === 'definir' ? 'Estoque corrigido' : 'Estoque: +' + qtdEstoque(sp, q));
+      };
+      f.onsubmit = (ev) => {
+        ev.preventDefault();
+        const q = Math.round((Number(String(i.value).replace(',', '.')) || 0) * 100) / 100;
+        if (!(q > 0 && q <= 100000)) { avisar('Informe a quantidade'); i.focus(); return; }
+        grava(e ? 'adicionar' : 'definir', q);
+      };
+      c.appendChild(f);
+      if (e) {
+        // corrigir: quando a conta do app não bate com o pote
+        const f2 = el('form', 'formulario espaco-cima');
+        const l2 = el('label', '', 'Corrigir: tenho exatamente');
+        const w2 = el('div', 'linha sem-margem');
+        const i2 = el('input'); i2.type = 'number'; i2.inputMode = 'decimal'; i2.min = '0'; i2.step = 'any'; i2.placeholder = numBR(e.atual, 1);
+        const b2 = el('button', 'cinza', 'Corrigir'); b2.type = 'submit';
+        w2.appendChild(i2); w2.appendChild(b2); l2.appendChild(w2); f2.appendChild(l2);
+        f2.onsubmit = (ev) => {
+          ev.preventDefault();
+          const v = String(i2.value).replace(',', '.').trim(); const q = Math.round((Number(v) || 0) * 100) / 100;
+          if (v === '' || !(q >= 0)) { avisar('Informe quanto tem agora'); i2.focus(); return; }
+          grava('definir', q);
+        };
+        c.appendChild(f2);
+        c.appendChild(el('div', 'sub-rotulo', 'Histórico'));
+        const ul = el('ul');
+        e.entradas.slice().reverse().slice(0, 12).forEach((x) => {
+          const li = el('li');
+          const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', (x.tipo === 'definir' ? 'Corrigido para ' : 'Comprei +') + qtdEstoque(sp, Number(x.quantidade) || 0)));
+          t.appendChild(el('small', '', new Date(x.registrado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })));
+          li.appendChild(t);
+          const ap = el('button', '', '✕'); ap.type = 'button'; ap.setAttribute('aria-label', 'Apagar este registro de estoque');
+          ap.onclick = () => { if (!confirm('Apagar este registro do estoque?')) return; remover('Estoque Suplementos', x.id); fecharFolha(); salvou('Registro apagado'); abrirEstoque(sp); };
+          li.appendChild(ap); ul.appendChild(li);
+        });
+        c.appendChild(ul);
+        const parar = el('button', 'link perigo centro-bloco', 'Parar de controlar o estoque'); parar.type = 'button';
+        parar.onclick = () => {
+          if (!confirm('Parar de controlar o estoque de ' + sp.nome + '? O histórico do estoque é apagado; as doses tomadas continuam.')) return;
+          emLoteDe(() => e.entradas.forEach((x) => remover('Estoque Suplementos', x.id))); fecharFolha(); salvou('Estoque desligado');
+        };
+        c.appendChild(parar);
+      }
+      if (!e) setTimeout(() => i.focus(), 80);
+    });
+  }
+
+  // aviso no Início: suplementos abaixo de 20%
+  function desenharAlertaEstoque() {
+    const box = $('alerta-estoque');
+    const baixos = moduloAtivo('suplementacao') ? estoqueBaixo() : [];
+    box.classList.toggle('escondido', !baixos.length);
+    box.innerHTML = '';
+    if (!baixos.length) return;
+    const t = el('span');
+    t.appendChild(el('b', '', baixos.length === 1 ? 'Estoque baixo: ' : 'Estoques baixos: '));
+    t.appendChild(document.createTextNode(baixos.map((o) => o.sp.nome + ' (' + (o.e.atual <= 0 ? 'acabou' : qtdEstoque(o.sp, o.e.atual)) + ')').join(', ')));
+    box.appendChild(t);
+    const b = el('button', 'link', 'Ver'); b.type = 'button'; b.onclick = () => irPara('suplementacao'); box.appendChild(b);
   }
 
   // ---------- Painel: metas de hoje ----------
@@ -2020,6 +2565,18 @@
           sub: !m.gasto ? 'Preencha sexo, idade e altura no Perfil para calcular o gasto do dia' : 'Registre as refeições para ver se está em déficit ou superávit' });
       }
     }
+    if (at.indexOf('sono') >= 0) {
+      const r = sonoDoDia(dia); const ms = metaSono(dia); const st = r ? sitSono(r.horas, ms) : null;
+      cartaoMeta(box, { ic: 'sono', titulo: 'Sono (última noite)', ir: 'sono', valor: r && r.horas ? horasTxt(r.horas) : '—',
+        sub: 'meta ' + horasTxt(ms.meta) + ' (mínima ' + horasTxt(ms.minima) + ')' + (r && r.nota ? ' · nota ' + r.nota + ' de 5' : r ? '' : ' · registre a noite'),
+        pct: r && r.horas ? r.horas / ms.meta : null, sit: st ? { cls: st, nome: st === 'excelente' ? 'Meta' : st === 'bom' ? 'Na faixa' : 'Pouco' } : null });
+    }
+    if (at.indexOf('alcool') >= 0) {
+      const w = semanaAlcool(dia); const meta = metaAlcool(); const sa = sitAlcool(w.doses, meta);
+      cartaoMeta(box, { ic: 'alcool', titulo: 'Álcool (semana)', ir: 'alcool', valor: numBR(w.doses, 1) + ' doses',
+        sub: 'máximo ' + numBR(meta, 1) + ' · ' + kcalTxt(w.kcal) + ' na semana', pct: meta ? w.doses / meta : (w.doses ? 1 : 0),
+        sit: { cls: sa, nome: sa === 'ruim' ? 'Acima' : sa === 'bom' ? 'Perto' : 'Dentro' } });
+    }
     if (!box.children.length) box.appendChild(el('section', 'card vazio-card', 'Ligue algum acompanhamento em Perfil › Acompanhamentos.'));
     desenhar7Dias(at);
   }
@@ -2028,6 +2585,8 @@
     const temAgua = at.indexOf('hidratacao') >= 0, temTreino = at.indexOf('treino') >= 0, temDieta = at.indexOf('dieta') >= 0;
     if (temAgua) cols.push(['Água']); if (temTreino) cols.push(['Treino']);
     if (temDieta) { cols.push(['Prot.']); cols.push(['Fibra']); cols.push(['Saldo']); }
+    const temSono = at.indexOf('sono') >= 0, temAlcool = at.indexOf('alcool') >= 0;
+    if (temSono) cols.push(['Sono']); if (temAlcool) cols.push(['Álcool']);
     $('painel-semana-box').classList.toggle('escondido', cols.length < 2);
     const cab = $('p7-cab'); cab.innerHTML = ''; const tr0 = el('tr');
     cols.forEach((c, k) => tr0.appendChild(el('th', k ? 'num' : '', c[0]))); cab.appendChild(tr0);
@@ -2048,6 +2607,8 @@
           if (m.gasto) { const sd = Math.round(t.kcal - m.gasto); cel((sd > 0 ? '+' : sd < 0 ? '−' : '') + num(Math.abs(sd)), sitSaldo(sd, m.perfil).cls); } else cel('—');
         }
       }
+      if (temSono) { const x = sonoDoDia(d); cel(x && x.horas ? horasTxt(x.horas) : '—', x && x.horas ? sitSono(x.horas, metaSono(d)) : null); }
+      if (temAlcool) { const ds = dosesDia(d); cel(ds ? numBR(ds, 1) : '—', null); }
       tb.appendChild(tr);
     }
   }
@@ -2308,6 +2869,17 @@
       }
       L.push('ÁGUA: média de ' + fmt(n ? tot / n : 0) + ' por dia', '• ' + dMin + ' de ' + n + ' dias na meta mínima', '• ' + dRec + ' de ' + n + ' dias na recomendada', '');
     }
+    if (moduloAtivo('sono')) {
+      const ns = estado.sono.filter((x) => x.dia >= ini && x.dia <= fim && x.horas > 0);
+      const nn = estado.sono.filter((x) => x.dia >= ini && x.dia <= fim && x.nota > 0);
+      if (ns.length || nn.length) L.push('SONO: ' + (ns.length ? 'média de ' + horasTxt(ns.reduce((a, x) => a + x.horas, 0) / ns.length) + ' por noite (' + ns.length + ' noites)' : '') +
+        (nn.length ? (ns.length ? ', ' : '') + 'nota média ' + numBR(nn.reduce((a, x) => a + x.nota, 0) / nn.length, 1) + ' de 5' : ''), '');
+    }
+    if (moduloAtivo('alcool')) {
+      const al = estado.alcool.filter((x) => x.dia >= ini && x.dia <= fim);
+      const ds = al.reduce((a, x) => a + (Number(x.doses) || 0), 0);
+      L.push('ÁLCOOL: ' + numBR(ds, 1) + ' doses de 10 g em 7 dias (meta: até ' + numBR(metaAlcool(), 1) + ' por semana)', '');
+    }
     L.push('Enviado pelo app Ginga');
     return L.join('\n');
   }
@@ -2359,6 +2931,8 @@
     else if (secao === 'treino') desenharTreinos();
     else if (secao === 'dieta') desenharDieta();
     else if (secao === 'suplementacao') desenharSuplementacao();
+    else if (secao === 'sono') desenharSono();
+    else if (secao === 'alcool') desenharAlcool();
     else if (secao === 'perfil') desenharPerfil();
     else if (CADASTROS[secao]) desenharCadastro();
   }
@@ -2453,6 +3027,164 @@
     abrirApp();
   }
 
+  // ---------- Mudar a forma de acesso (sem conta ↔ Google), a qualquer momento ----------
+  // Sem conta → Google: confirma o PIN deste aparelho, entra no Google e o app junta os dados do aparelho aos do Drive.
+  //   Depois que tudo subiu para o Drive, o usuário sem conta é apagado do aparelho (os dados passam a morar no Drive).
+  // Google → sem conta: o acesso ao Google tem de estar válido e sincronizado (se não, entra no Google de novo para confirmar);
+  //   a pessoa cria nome + PIN, os dados são copiados para o aparelho e o app sai do Google. A planilha continua no Drive.
+  const CHAVE_MIGRAR = 'shape-migrar'; // { de: 'local', id, fase: 'copiar'|'enviar' } | { de: 'google', fase: 'confirmar' }
+  const migracao = () => guardar.ler(CHAVE_MIGRAR, null);
+
+  function continuarMigracao() {
+    const m = migracao();
+    if (!m || m.de !== 'local' || m.fase !== 'copiar' || !ehGoogle()) return;
+    const dados = guardar.ler('shape-local-' + m.id, null);
+    if (dados) {
+      // junta por id: o que só existe no aparelho sobe; o que existe nos dois fica com a versão mais recente
+      emLoteDe(() => Object.keys(TABELAS).forEach((t) => {
+        const lista = dados[CHAVES[t]] || [];
+        const atuais = {}; listaDe(t).forEach((x) => { atuais[x.id] = x; });
+        const trocar = [];
+        lista.forEach((x) => {
+          if (!x || !x.id) return;
+          const y = atuais[x.id];
+          if (!y) registrar(t, x);
+          else if (String(x.registrado_em || '') > String(y.registrado_em || '')) trocar.push(x);
+        });
+        if (trocar.length) substituirVarios(t, trocar);
+      }));
+    }
+    guardar.gravar(CHAVE_MIGRAR, Object.assign({}, m, { fase: 'enviar' }));
+  }
+  // chamado depois de cada sincronização: quando a fila esvazia, os dados do aparelho já estão no Drive
+  function concluirMigracao() {
+    const m = migracao();
+    if (!m || m.de !== 'local' || m.fase !== 'enviar' || !ehGoogle() || ultimoErro || estado.fila.length) return;
+    guardar.apagar('shape-local-' + m.id); guardar.apagar('shape-backup-' + m.id);
+    locais = locais.filter((x) => x.id !== m.id); guardar.gravar(CHAVE_LOCAIS, locais);
+    guardar.apagar(CHAVE_MIGRAR);
+    avisar('Pronto! Seus dados agora ficam no seu Google Drive.');
+  }
+
+  function abrirTrocaAcesso() {
+    abrirFolha('Forma de acesso', (c) => {
+      const u = usuarioLocal();
+      const atual = el('div', 'acesso-atual');
+      atual.appendChild(el('small', 'muted', 'Hoje você usa'));
+      atual.appendChild(el('b', '', ehGoogle() ? 'Conta Google' + (conta && conta.email ? ' · ' + conta.email : '') : 'Sem conta, neste aparelho' + (u ? ' · ' + u.nome : '')));
+      atual.appendChild(el('small', 'muted', ehGoogle() ? 'Dados na planilha do seu Google Drive, em qualquer aparelho.' : 'Dados só neste aparelho, protegidos pelo seu PIN.'));
+      c.appendChild(atual);
+      if (ehLocal()) montarLocalParaGoogle(c, u); else montarGoogleParaLocal(c);
+      if (emBoasVindas) {
+        // ainda no primeiro acesso: dá para desistir e voltar à tela de entrar
+        const v = el('button', 'link centro-bloco espaco-cima', ehLocal() ? 'Desistir deste usuário e voltar à tela de entrar' : 'Sair e voltar à tela de entrar'); v.type = 'button';
+        v.onclick = () => {
+          if (ehLocal()) {
+            if (!confirm('Apagar o usuário ' + (u ? u.nome : '') + ' que você acabou de criar e voltar à tela de entrar?')) return;
+            guardar.apagar(chaveDados()); locais = locais.filter((x) => !u || x.id !== u.id); guardar.gravar(CHAVE_LOCAIS, locais);
+          }
+          fecharFolha(); sairDasBoasVindas(); sair();
+        };
+        c.appendChild(v);
+      }
+    });
+  }
+  function sairDasBoasVindas() {
+    if (!emBoasVindas) return;
+    emBoasVindas = false; $('perfil-dados-card').appendChild($('form-perfil'));
+  }
+
+  function montarLocalParaGoogle(c, u) {
+    c.appendChild(el('div', 'sub-rotulo', 'Passar para a conta Google'));
+    if (!temGoogle) { c.appendChild(el('p', 'muted pequeno', 'Esta instalação do app não tem a entrada com Google configurada.')); return; }
+    c.appendChild(el('p', 'muted pequeno', 'Seus dados vão para uma planilha no seu Google Drive e você passa a entrar de qualquer aparelho. ' +
+      'O que você já registrou aqui é levado junto; depois que tudo chegar ao Drive, o usuário sem conta sai deste aparelho.'));
+    const f = el('form', 'formulario');
+    const l = el('label', '', 'Para confirmar, digite seu PIN'); const i = el('input'); i.type = 'password'; i.inputMode = 'numeric'; i.maxLength = 6; i.autocomplete = 'off'; i.placeholder = '••••';
+    l.appendChild(i); f.appendChild(l);
+    const msg = el('p', 'msg erro'); f.appendChild(msg);
+    const b = el('button', 'google'); b.type = 'submit';
+    b.innerHTML = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.6 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.5 5.8c4.4-4 6.8-10 6.8-17.3z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg> Confirmar e entrar com Google';
+    f.appendChild(b);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!u) return;
+      if (!navigator.onLine) { msg.textContent = 'Precisa de internet para entrar no Google.'; return; }
+      if (await resumoPin(u.sal, i.value.trim()) !== u.pin) { msg.textContent = 'PIN incorreto.'; i.value = ''; i.focus(); return; }
+      salvarEstado();
+      guardar.gravar(CHAVE_MIGRAR, { de: 'local', id: u.id, fase: 'copiar', em: Date.now() });
+      // começa limpo do lado do Google neste aparelho
+      token = null; conta = null; [CHAVE_TOKEN, CHAVE_CONTA, 'shape-dados-v3', 'shape-planilha', 'shape-renovou', 'shape-sinc'].forEach(guardar.apagar);
+      msg.className = 'msg'; msg.textContent = 'Abrindo o Google…';
+      irParaGoogle(false);
+    };
+    c.appendChild(f);
+    setTimeout(() => i.focus(), 80);
+  }
+
+  function montarGoogleParaLocal(c) {
+    c.appendChild(el('div', 'sub-rotulo', 'Passar a usar sem conta, só neste aparelho'));
+    c.appendChild(el('p', 'muted pequeno', 'Seus dados são copiados para este aparelho e o app sai da sua conta Google. ' +
+      'A planilha continua no seu Drive (você pode apagá-la lá, se quiser). Sem conta, os dados ficam só neste aparelho: faça backups.'));
+    const box = el('div'); c.appendChild(box);
+    const pronto = () => ehGoogle() && tokenValido() && navigator.onLine && !estado.fila.length && !ultimoErro && !sincronizando;
+    function desenharPasso() {
+      box.innerHTML = '';
+      if (!navigator.onLine) { box.appendChild(el('p', 'msg erro', 'Conecte-se à internet: antes de trocar, o app confere que tudo está no Drive.')); return; }
+      if (!tokenValido()) {
+        box.appendChild(el('p', 'muted pequeno', 'Para sua segurança, confirme que é você entrando no Google de novo.'));
+        const b = el('button', 'google', 'Confirmar no Google'); b.type = 'button';
+        b.onclick = () => { guardar.gravar(CHAVE_MIGRAR, { de: 'google', fase: 'confirmar', em: Date.now() }); guardar.apagar('shape-renovou'); irParaGoogle(false); };
+        box.appendChild(b); return;
+      }
+      if (!pronto()) {
+        const aberta = () => !$('folha').classList.contains('escondido') && box.isConnected;
+        if (ultimoErro && !sincronizando) {
+          box.appendChild(el('p', 'msg erro', ultimoErro));
+          const b = el('button', 'cinza largo', 'Tentar de novo'); b.type = 'button';
+          b.onclick = () => { ultimoErro = ''; box.innerHTML = ''; box.appendChild(el('p', 'muted pequeno', 'Conferindo se está tudo salvo no Drive…')); sincronizar().then(() => { if (aberta()) desenharPasso(); }); };
+          box.appendChild(b); return;
+        }
+        box.appendChild(el('p', 'muted pequeno', 'Conferindo se está tudo salvo no Drive…'));
+        if (sincronizando) setTimeout(() => { if (aberta()) desenharPasso(); }, 700);
+        else sincronizar().then(() => { if (aberta()) desenharPasso(); });
+        return;
+      }
+      const f = el('form', 'formulario');
+      const ln = el('label', '', 'Seu nome'); const n = el('input'); n.maxLength = 40; n.value = ((conta && conta.nome) || '').split(' ')[0]; n.autocomplete = 'off'; ln.appendChild(n); f.appendChild(ln);
+      const lp = el('label', '', 'Crie um PIN (4 a 6 números)'); const p1 = el('input'); p1.type = 'password'; p1.inputMode = 'numeric'; p1.maxLength = 6; p1.autocomplete = 'off'; p1.placeholder = '••••'; lp.appendChild(p1); f.appendChild(lp);
+      const lp2 = el('label', '', 'Repita o PIN'); const p2 = el('input'); p2.type = 'password'; p2.inputMode = 'numeric'; p2.maxLength = 6; p2.autocomplete = 'off'; p2.placeholder = '••••'; lp2.appendChild(p2); f.appendChild(lp2);
+      const msg = el('p', 'msg erro'); f.appendChild(msg);
+      const b = el('button', 'primario largo', 'Copiar para este aparelho e sair do Google'); b.type = 'submit'; f.appendChild(b);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const nome = n.value.trim().replace(/\s+/g, ' ');
+        if (nome.length < 2) { msg.textContent = 'Digite seu nome.'; n.focus(); return; }
+        if (locais.some((x) => x.nome.toLowerCase() === nome.toLowerCase())) { msg.textContent = 'Já existe um usuário com esse nome neste aparelho.'; n.focus(); return; }
+        if (!/^\d{4,6}$/.test(p1.value.trim())) { msg.textContent = 'O PIN deve ter de 4 a 6 números.'; p1.focus(); return; }
+        if (p1.value.trim() !== p2.value.trim()) { msg.textContent = 'Os dois PINs não são iguais.'; p2.focus(); return; }
+        if (!pronto()) { desenharPasso(); return; }
+        const u = { id: novoId(), nome, sal: novoId(), criado_em: new Date().toISOString() };
+        u.pin = await resumoPin(u.sal, p1.value.trim());
+        const copia = estadoVazio();
+        Object.values(CHAVES).forEach((k) => { copia[k] = JSON.parse(JSON.stringify(estado[k] || [])); });
+        guardar.gravar('shape-local-' + u.id, copia);
+        locais.push(u); guardar.gravar(CHAVE_LOCAIS, locais);
+        // sai do Google (revoga o acesso e apaga a cópia do Google deste aparelho)
+        if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
+        token = null; conta = null; planilha = null;
+        [CHAVE_TOKEN, CHAVE_CONTA, 'shape-dados-v3', 'shape-planilha', 'shape-renovou', 'shape-sinc', CHAVE_MIGRAR].forEach(guardar.apagar);
+        fecharFolha(); sairDasBoasVindas();
+        entrarLocal(u);
+        avisar('Pronto! Agora seus dados ficam só neste aparelho.');
+      };
+      box.appendChild(f);
+    }
+    desenharPasso();
+  }
+  $('btn-acesso').onclick = abrirTrocaAcesso;
+  $('bv-acesso').onclick = abrirTrocaAcesso;
+
   // ---------- Boas-vindas (só no primeiro acesso) ----------
   let emBoasVindas = false;
   let bvLigados = [];
@@ -2484,6 +3216,7 @@
   function concluirBoasVindas() {
     definirPref('modulos', bvLigados.join(','));
     definirPref('boas_vindas', new Date().toISOString());
+    definirPref('modulos_v', VERSAO_MODULOS);
     emBoasVindas = false;
     $('perfil-dados-card').appendChild($('form-perfil')); // devolve o formulário ao Perfil
     secao = 'home';
@@ -2498,7 +3231,8 @@
     $('data-hoje').textContent = t.charAt(0).toUpperCase() + t.slice(1);
     $('tela-app').classList.remove('carregando');
     // Google, primeira vez neste aparelho: traz os dados do Drive antes (a pessoa pode já ter feito as boas-vindas em outro aparelho)
-    if (ehGoogle() && !pref('boas_vindas', '') && !guardar.ler('shape-sinc', 0) && navigator.onLine && tokenValido()) {
+    const m = migracao();
+    if (ehGoogle() && ((!pref('boas_vindas', '') && !guardar.ler('shape-sinc', 0)) || (m && m.de === 'local' && m.fase === 'copiar')) && navigator.onLine && tokenValido()) {
       mostrar('login');
       $('login-escolha').classList.remove('escondido'); $('login-local').classList.add('escondido');
       $('msg-login').className = 'msg'; $('msg-login').textContent = 'Carregando seus dados do Drive…';
@@ -2507,9 +3241,11 @@
     }
     if (!pref('boas_vindas', '')) { abrirBoasVindas(); return; }
     entrarNoApp();
+    // voltou do Google para confirmar a troca para "sem conta": continua de onde parou
+    if (ehGoogle() && m && m.de === 'google') { guardar.apagar(CHAVE_MIGRAR); irPara('perfil'); abrirTrocaAcesso(); }
   }
   function entrarNoApp() {
-    if (ehLocal()) semearCadastros();
+    if (ehLocal()) { semearCadastros(); ligarModulosNovos(); }
     mostrar('app');
     aplicarModulos();
     irPara(secao); atualizarStatus(); sincronizar();
@@ -2521,6 +3257,13 @@
     const ret = temGoogle ? lerRetornoDoGoogle() : null;
     if (ret && ret.ok) { definirSessao({ modo: 'google' }); guardar.apagar('shape-renovou'); }
     if (ret && ret.erro) {
+      const mg = migracao();
+      if (mg && mg.de === 'local' && locais.some((x) => x.id === mg.id)) {
+        // desistiu de passar para o Google: continua sem conta, como estava
+        guardar.apagar(CHAVE_MIGRAR); definirSessao({ modo: 'local', id: mg.id }); abrirApp();
+        avisar('Você continua sem conta, neste aparelho.'); return;
+      }
+      if (mg && mg.de === 'google') guardar.apagar(CHAVE_MIGRAR);
       const jaEntrou = ehGoogle() && !!conta;
       if (jaEntrou && (ret.erro === 'interaction_required' || ret.erro === 'login_required' || ret.erro === 'consent_required')) {
         ultimoErro = 'Toque em "Sincronizar" para entrar de novo no Google.';
