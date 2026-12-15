@@ -617,3 +617,7 @@ button.meta-card:hover { border-color: var(--borda-forte); }
 .assinatura { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 26px 0 8px; color: var(--muted); font-size: 13px; }
 .assinatura .wordmark { color: var(--text); font-size: 17px; }
 .assinatura i { width: 1px; height: 18px; background: var(--borda); }
+
+/* Relatório em PDF (relatorio.js) */
+.rel-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rel-datas input { width: 100%; min-width: 0; }
