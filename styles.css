@@ -683,3 +683,7 @@ input.calculado { color: var(--accent) !important; border-style: dashed; }
 .sup-resumo { flex-wrap: wrap; row-gap: 4px; }
 .sup-resumo b { white-space: nowrap; }
 .sup-resumo .chip { align-self: center; }
+
+/* Relatório em PDF (relatorio.js) */
+.rel-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rel-datas input { width: 100%; min-width: 0; }

@@ -3285,6 +3285,23 @@
     mostrar('login');
   })();
 
+  // ---------- Ponte para o relatório em PDF (relatorio.js) ----------
+  // O relatório fica em outro arquivo e só LÊ os dados por aqui; para salvar no Drive usa o mesmo acesso do app.
+  async function salvarNoDrive(blob, nome) {
+    if (!tokenValido()) throw new ErroGoogle(401, 'token');
+    const corpo = new FormData();
+    corpo.append('metadata', new Blob([JSON.stringify({ name: nome, mimeType: 'application/pdf' })], { type: 'application/json' }));
+    corpo.append('file', blob);
+    const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { Authorization: 'Bearer ' + token.valor }, body: corpo });
+    if (!r.ok) throw new ErroGoogle(r.status, 'upload');
+    return r.json();
+  }
+  window.GINGA = {
+    estado: () => estado, pref, prefNum, perfilNoDia, metasDia, metasDoDia, totalDoDia, totaisDieta, modulosAtivos, nomeAtividade,
+    nomeUsuario: () => { const u = usuarioLocal(); return u ? u.nome : (conta && conta.nome) || ''; },
+    ehGoogle, abrirFolha, fecharFolha, avisar, salvarNoDrive,
+  };
+
   // Menu de baixo: é um componente só, fora da área que rola, com a mesma altura em todas as páginas.
   // No app instalado do iPhone, o iOS às vezes deixa uma faixa no fim da tela fora da página
   // (a página fica mais baixa que a tela). Quando a faixa existe, ela já faz o papel da área do "risquinho"
