@@ -113,7 +113,7 @@
 
   const guardar = {
     ler(k, padrao) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } },
-    gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sem armazenamento */ } },
+    gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* sem armazenamento */ } },
     apagar(k) { try { localStorage.removeItem(k); } catch (e) { /* */ } },
   };
 
@@ -148,7 +148,14 @@
     estado = Object.assign(estadoVazio(), chaveDados() ? guardar.ler(chaveDados(), {}) : {});
     estado.fila = estado.fila.filter((f) => TABELAS[f.tabela]); // abas que deixaram de existir
   }
-  const salvarEstado = () => { if (chaveDados()) guardar.gravar(chaveDados(), estado); };
+  // espaço do navegador cheio (ele é dividido com os outros apps da família): avisa, uma vez por abertura, em vez de falhar calado
+  let avisouEspaco = false;
+  const salvarEstado = () => {
+    if (!chaveDados() || guardar.gravar(chaveDados(), estado) || avisouEspaco) return;
+    avisouEspaco = true;
+    setTimeout(() => alert('O espaço deste navegador está cheio e o Ginga não conseguiu salvar no aparelho. ' +
+      (ehGoogle() ? 'Mantenha o app aberto, com internet, até os registros subirem para o Drive.' : 'Faça um backup no Perfil antes de fechar o app.')), 0);
+  };
   const listaDe = (tabela) => estado[CHAVES[tabela]];
 
   let emLote = false; // registrando muitos itens de uma vez: grava no aparelho só no fim
@@ -232,9 +239,17 @@
     return { ok: true };
   }
 
+  // Os apps da família usam o mesmo cadastro no Google: cancelar a permissão aqui derruba os outros também.
+  // Então só cancela quando nenhum outro app está conectado neste navegador.
+  const outroAppConectado = () => ['giro', 'guia', 'grifo'].some((a) => guardar.ler(a + '-token', null) || guardar.ler(a + '-conta', null));
+  function revogarGoogle() {
+    if (!token || outroAppConectado()) return;
+    fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
+  }
+
   function sair() {
     if (ehGoogle()) {
-      if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
+      revogarGoogle();
       token = null; conta = null;
       [CHAVE_TOKEN, CHAVE_CONTA, chaveDados(), 'shape-planilha', 'shape-renovou', 'shape-sinc', 'shape-depois'].forEach(guardar.apagar);
     }
@@ -488,6 +503,18 @@
   const MENU_DE = (n) => (SECOES[n][2] ? MENU_DE(SECOES[n][2]) : n);
   let secao = guardar.ler('shape-secao', 'home');
   if (secao === 'treinos') secao = 'treino';
+  // aberto pelo link geral (lab/): ?lab=1 mostra o caminho de volta; ir=<tela> já abre na tela escolhida
+  (function lerLinkGeral() {
+    const q = new URLSearchParams(location.search);
+    try {
+      if (q.has('lab')) sessionStorage.setItem('glab', '1');
+      if (sessionStorage.getItem('glab')) document.querySelectorAll('.volta-lab').forEach((a) => a.classList.remove('escondido'));
+    } catch (e) { /* */ }
+    if (!q.has('lab')) return;
+    secao = q.get('ir') || 'home';
+    guardar.gravar('shape-secao', secao); // continua valendo se o Google precisar renovar o acesso no caminho
+    history.replaceState(null, '', base() + location.hash);
+  })();
   if (!SECOES[secao]) secao = 'home';
 
   function irPara(nome) {
@@ -3171,7 +3198,7 @@
         guardar.gravar('shape-local-' + u.id, copia);
         locais.push(u); guardar.gravar(CHAVE_LOCAIS, locais);
         // sai do Google (revoga o acesso e apaga a cópia do Google deste aparelho)
-        if (token) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token.valor), { method: 'POST' }).catch(() => {});
+        revogarGoogle();
         token = null; conta = null; planilha = null;
         [CHAVE_TOKEN, CHAVE_CONTA, 'shape-dados-v3', 'shape-planilha', 'shape-renovou', 'shape-sinc', CHAVE_MIGRAR].forEach(guardar.apagar);
         fecharFolha(); sairDasBoasVindas();

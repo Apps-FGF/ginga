@@ -687,3 +687,12 @@ input.calculado { color: var(--accent) !important; border-style: dashed; }
 /* Relatório em PDF (relatorio.js) */
 .rel-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rel-datas input { width: 100%; min-width: 0; }
+
+/* volta para o link geral (só aparece quando a pessoa entrou por ele) */
+.volta-lab { color: var(--muted); font-size: 15px; text-decoration: none; }
+.volta-lab.no-menu { display: none; }
+.volta-lab.na-pagina { display: inline-block; padding: 4px 12px 10px 0; }
+@media (min-width: 820px) {
+  .volta-lab.na-pagina { display: none; }
+  .volta-lab.no-menu { display: block; padding: 0 8px 18px; }
+}
