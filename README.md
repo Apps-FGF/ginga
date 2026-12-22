@@ -17,3 +17,7 @@ App pessoal de saúde (água, e em breve treinos, dieta, suplementação e hábi
 - Estrutura da planilha: abas `Agua`, `Metas`, `Perfil`, `Treinos` e os cadastros (`Cad Treinos`, `Cad Exercicios`, `Cad Alimentos`, `Cad Suplementos`), definidas em `TABELAS` no `app.js`, e `Resumo Agua` (fórmula para painéis).
 - Backup: no modo Google, baixa/compartilha uma cópia .csv; no modo sem conta, um .json que pode ser restaurado. (O envio pelo Gmail foi retirado para não pedir a permissão `gmail.send`.)
 - `config.js` sem `googleClientId` = só a opção sem conta.
+
+## Link geral G./LAB (em teste)
+
+`lab/` é a página única da família: botões dos apps no celular, menu lateral e atalhos no notebook (mesmo endereço, muda a partir de 820 px de largura). Por enquanto só o G/inga abre por ela, em https://apps-fgf.github.io/ginga/lab/. O app aberto por ali recebe `?lab=1` (mostra "‹ G./LAB" para voltar) e, se for o caso, `&ir=<tela>`.

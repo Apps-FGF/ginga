@@ -1,0 +1,41 @@
+/* Link geral G./LAB: neutro de propósito (sem a cor de nenhum app) */
+@font-face { font-family: "Jost"; font-weight: 400 700; font-display: swap; src: url(../fonts/jost-latin.woff2) format("woff2"); }
+:root { color-scheme: dark; --bg: #0b0b0c; --card: #141416; --card-2: #1c1c1e; --borda: #2c2c2e; --text: #fff; --muted: #8e8e93; }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font: 16px/1.4 "Jost", "Futura", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+h1, h2, b { font-weight: 500; }
+
+/* celular: um botão por app */
+.apps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 480px; margin: 0 auto;
+  padding: calc(28px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom)); }
+.apps h1 { grid-column: 1 / -1; margin: 0 0 12px; font-size: 28px; }
+.app { display: flex; flex-direction: column; min-height: 168px; padding: 18px; border: 1px solid var(--borda); border-radius: 18px; background: var(--card); }
+.app svg { width: 80px; height: 52px; margin-bottom: auto; }
+.app b { font-size: 20px; }
+.app span { color: var(--muted); font-size: 14px; }
+a.app:active { background: var(--card-2); }
+.depois { background: none; color: var(--muted); }
+.notebook { display: none; }
+
+/* notebook: menu lateral e atalhos do app */
+@media (min-width: 820px) {
+  body { display: flex; }
+  .apps { display: flex; flex-direction: column; gap: 4px; width: 240px; flex: none; margin: 0; padding: 24px 14px; border-right: 1px solid var(--borda); }
+  .apps h1 { margin: 0; padding: 0 10px 22px; font-size: 24px; }
+  .app { display: grid; grid-template-columns: 52px 1fr; column-gap: 12px; align-items: center; min-height: 0; padding: 10px; border: 0; border-radius: 12px; background: none; }
+  .app svg { grid-row: 1 / 3; width: 52px; height: 34px; margin: 0; }
+  .app b { font-size: 17px; line-height: 1.2; }
+  .app span { font-size: 13px; line-height: 1.2; }
+  a.app { background: var(--card-2); }
+  .notebook { display: block; flex: 1; max-width: 860px; padding: 40px 48px; }
+  .notebook h2 { margin: 0; font-size: 28px; }
+  .notebook p { margin: 4px 0 24px; color: var(--muted); }
+  .atalhos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .atalhos a { padding: 20px; border: 1px solid var(--borda); border-radius: 18px; background: var(--card); }
+  .atalhos a:hover { background: var(--card-2); }
+  .atalhos b { display: block; font-size: 19px; }
+  .atalhos span { color: var(--muted); font-size: 15px; }
+}
