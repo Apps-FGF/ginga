@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir rápido. Sempre tenta a versão nova primeiro (sem usar cache do navegador).
 // IMPORTANTE: troque o nome do CACHE a cada versão publicada; é isso que faz o aviso de "Nova versão" aparecer.
-const CACHE = 'ginga-v18-link-geral';
+const CACHE = 'ginga-v19-sincronizacao';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'base.js', 'relatorio.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'lab/', 'lab/lab.css', 'lab/manifest.webmanifest', 'lab/icon-180.png', 'fonts/jost-latin.woff2', 'fonts/jost-latin-ext.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 // apaga só as versões antigas deste app: os outros apps da família guardam os arquivos deles no mesmo endereço

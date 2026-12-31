@@ -150,8 +150,11 @@
   }
   // espaço do navegador cheio (ele é dividido com os outros apps da família): avisa, uma vez por abertura, em vez de falhar calado
   let avisouEspaco = false;
+  let naoCoube = false; // a última gravação no aparelho falhou
   const salvarEstado = () => {
-    if (!chaveDados() || guardar.gravar(chaveDados(), estado) || avisouEspaco) return;
+    if (!chaveDados()) return;
+    naoCoube = !guardar.gravar(chaveDados(), estado);
+    if (!naoCoube || avisouEspaco) return;
     avisouEspaco = true;
     setTimeout(() => alert('O espaço deste navegador está cheio e o Ginga não conseguiu salvar no aparelho. ' +
       (ehGoogle() ? 'Mantenha o app aberto, com internet, até os registros subirem para o Drive.' : 'Faça um backup no Perfil antes de fechar o app.')), 0);
@@ -169,8 +172,8 @@
     estado[CHAVES[tabela]] = listaDe(tabela).filter((r) => r.id !== id);
     if (ehGoogle()) {
       const antes = estado.fila.length;
-      // se ainda não tinha subido para a planilha, basta tirar da fila
-      estado.fila = estado.fila.filter((f) => !(f.op === 'add' && f.item.id === id));
+      // se ainda não saiu para a planilha, basta tirar da fila. Se já saiu (f.enviado), pode ter chegado lá: precisa do "apagar"
+      estado.fila = estado.fila.filter((f) => !(f.op === 'add' && !f.enviado && f.item.id === id));
       if (estado.fila.length === antes) estado.fila.push({ op: 'del', tabela, id });
     }
     salvarEstado();
@@ -183,8 +186,8 @@
     const ids = {}; itens.forEach((x) => { ids[x.id] = 1; });
     estado[CHAVES[tabela]] = listaDe(tabela).filter((r) => !ids[r.id]);
     if (ehGoogle()) {
-      const naFila = {}; estado.fila.forEach((f) => { if (f.op === 'add' && ids[f.item.id]) naFila[f.item.id] = 1; });
-      estado.fila = estado.fila.filter((f) => !(f.op === 'add' && ids[f.item.id]));
+      const naFila = {}; estado.fila.forEach((f) => { if (f.op === 'add' && !f.enviado && ids[f.item.id]) naFila[f.item.id] = 1; });
+      estado.fila = estado.fila.filter((f) => !(f.op === 'add' && !f.enviado && ids[f.item.id]));
       itens.forEach((x) => { if (!naFila[x.id]) estado.fila.push({ op: 'del', tabela, id: x.id }); });
     }
     itens.forEach((x) => { listaDe(tabela).push(x); if (ehGoogle()) estado.fila.push({ op: 'add', tabela, item: x }); });
@@ -295,7 +298,7 @@
 
     const nova = await google(SHEETS, { method: 'POST', body: {
       properties: { title: NOME_PLANILHA, locale: 'pt_BR' },
-      sheets: Object.keys(TABELAS).concat(Object.keys(ABAS_RESUMO)).map((t) => ({ properties: { title: t, gridProperties: { frozenRowCount: TABELAS[t] ? 1 : 0 } } })),
+      sheets: Object.keys(TABELAS).concat(Object.keys(ABAS_RESUMO)).map((t) => ({ properties: { title: t, gridProperties: { frozenRowCount: TABELAS[t] ? 1 : 0, columnCount: Math.max(26, (TABELAS[t] || []).length) } } })),
     } });
     await google(SHEETS + '/' + nova.spreadsheetId + '/values:batchUpdate', { method: 'POST', body: {
       valueInputOption: 'USER_ENTERED',
@@ -306,18 +309,25 @@
   }
 
   async function carregaAbas(id) {
-    const r = await google(SHEETS + '/' + id + '?fields=properties.title,sheets.properties(sheetId,title)');
+    const r = await google(SHEETS + '/' + id + '?fields=properties.title,sheets.properties(sheetId,title,gridProperties.columnCount)');
     const abas = {};
     r.sheets.forEach((s) => { abas[s.properties.title] = s.properties.sheetId; });
     // módulo novo no app? cria a aba que falta
     const faltando = Object.keys(TABELAS).filter((t) => !(t in abas));
     if (faltando.length) {
       const add = await google(SHEETS + '/' + id + ':batchUpdate', { method: 'POST', body: {
-        requests: faltando.map((t) => ({ addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } })),
+        requests: faltando.map((t) => ({ addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1, columnCount: Math.max(26, TABELAS[t].length) } } } })),
       } });
       add.replies.forEach((rep) => { abas[rep.addSheet.properties.title] = rep.addSheet.properties.sheetId; });
       await google(SHEETS + '/' + id + '/values:batchUpdate', { method: 'POST', body: {
         valueInputOption: 'RAW', data: faltando.map((t) => ({ range: "'" + t + "'!A1", values: [TABELAS[t]] })),
+      } });
+    }
+    // aba nova do Google vem com 26 colunas (A a Z): abre espaço antes de escrever numa aba com mais colunas do que isso
+    const estreitas = r.sheets.map((s) => s.properties).filter((p) => TABELAS[p.title] && p.gridProperties && p.gridProperties.columnCount < TABELAS[p.title].length);
+    if (estreitas.length) {
+      await google(SHEETS + '/' + id + ':batchUpdate', { method: 'POST', body: {
+        requests: estreitas.map((p) => ({ appendDimension: { sheetId: p.sheetId, dimension: 'COLUMNS', length: TABELAS[p.title].length - p.gridProperties.columnCount } })),
       } });
     }
     // colunas novas em abas antigas: atualiza a linha de títulos (uma vez por versão do app)
@@ -336,6 +346,8 @@
     guardar.gravar('shape-planilha', planilha);
   }
 
+  // letra da coluna: 1 = A, 26 = Z, 27 = AA
+  const letraColuna = (n) => (n > 26 ? letraColuna(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + (n - 1) % 26);
   const paraLinha = (tabela, item) => TABELAS[tabela].map((c) => (item[c] === undefined ? '' : item[c]));
   function deLinha(tabela, linha) {
     const o = {};
@@ -356,21 +368,31 @@
       let n = 1;
       while (n < estado.fila.length && n < 300 && estado.fila[n].op === f.op && estado.fila[n].tabela === f.tabela) n++;
       const lote = estado.fila.slice(0, n);
+      const lerIds = async () => ((await google(SHEETS + '/' + planilha.id + '/values/' + faixa(f.tabela, '!A:A'))).values || []).map((l) => l[0]);
       if (f.op === 'add') {
-        await google(SHEETS + '/' + planilha.id + '/values/' + faixa(f.tabela, '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',
-          { method: 'POST', body: { values: lote.map((x) => paraLinha(x.tabela, x.item)) } });
+        // já tentou enviar antes e ficou sem resposta? A linha pode ter chegado: confere para não gravar duas vezes
+        let novos = lote;
+        if (lote.some((x) => x.enviado)) { const ids = await lerIds(); novos = lote.filter((x) => !x.enviado || ids.indexOf(x.item.id) < 0); }
+        // a conferência levou um tempo: o que a pessoa desfez nesse meio-tempo não sobe
+        novos = novos.filter((x) => estado.fila.indexOf(x) >= 0);
+        if (novos.length) {
+          novos.forEach((x) => { x.enviado = true; });
+          salvarEstado();
+          await google(SHEETS + '/' + planilha.id + '/values/' + faixa(f.tabela, '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',
+            { method: 'POST', body: { values: novos.map((x) => paraLinha(x.tabela, x.item)) } });
+        }
       } else {
-        const col = await google(SHEETS + '/' + planilha.id + '/values/' + faixa(f.tabela, '!A:A'));
-        const ids = (col.values || []).map((l) => l[0]);
-        const linhas = lote.map((x) => ids.lastIndexOf(x.id)).filter((i) => i > 0)
-          .filter((i, k, arr) => arr.indexOf(i) === k).sort((x, y) => y - x); // de baixo para cima
+        // apaga todas as linhas com o id (uma falha antiga de conexão pode ter deixado cópias)
+        const apagar = {}; lote.forEach((x) => { apagar[x.id] = 1; });
+        const linhas = (await lerIds()).map((id, i) => (i > 0 && apagar[id] ? i : 0)).filter(Boolean).reverse(); // de baixo para cima
         if (linhas.length) {
           await google(SHEETS + '/' + planilha.id + ':batchUpdate', { method: 'POST', body: {
             requests: linhas.map((i) => ({ deleteDimension: { range: { sheetId: planilha.abas[f.tabela], dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } })),
           } });
         }
       }
-      estado.fila.splice(0, n);
+      // tira da fila exatamente o que foi enviado: a pessoa pode ter mexido na fila durante o envio
+      estado.fila = estado.fila.filter((x) => lote.indexOf(x) < 0);
       salvarEstado();
     }
   }
@@ -378,7 +400,7 @@
   async function baixarTudo() {
     const nomes = Object.keys(TABELAS);
     const r = await google(SHEETS + '/' + planilha.id + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' +
-      nomes.map((t) => 'ranges=' + faixa(t, '!A2:' + String.fromCharCode(64 + TABELAS[t].length))).join('&'));
+      nomes.map((t) => 'ranges=' + faixa(t, '!A2:' + letraColuna(TABELAS[t].length))).join('&'));
     const dados = {};
     nomes.forEach((t, i) => { dados[t] = (r.valueRanges[i].values || []).filter((l) => l[0]).map((l) => deLinha(t, l)); });
     // reaplica o que foi registrado enquanto baixava (ainda na fila)
@@ -397,11 +419,20 @@
 
   // ---------- Sincronização ----------
   let sincronizando = false;
+  let editando = false;      // a pessoa digitou algo que ainda não salvou
+  let renovarDepois = false; // o acesso venceu com um formulário em uso
+  ['input', 'change'].forEach((ev) => document.addEventListener(ev, () => { editando = true; }));
+  function terminouEdicao() {
+    editando = false;
+    if (renovarDepois) { renovarDepois = false; setTimeout(sincronizar, 0); }
+  }
   let ultimoErro = '';
   async function sincronizar() {
     if (!ehGoogle() || sincronizando) return;
     if (!navigator.onLine) { atualizarStatus(); return; }
     if (!tokenValido()) {
+      // renovar sai desta página: com um formulário em uso, espera a pessoa salvar ou fechar, para não perder o que foi digitado
+      if (editando || !$('folha').classList.contains('escondido')) { renovarDepois = true; return; }
       // renova o acesso sem perguntar nada (no máximo uma vez a cada 2 minutos)
       const ult = Number(guardar.ler('shape-renovou', 0));
       if (Date.now() - ult > 120000) { guardar.gravar('shape-renovou', Date.now()); irParaGoogle(true); }
@@ -442,6 +473,7 @@
   let mostrandoSalvo = false;
   let salvoTimer = null;
   function salvou(txt) {
+    terminouEdicao();
     salvoTxt = txt || ''; mostrandoSalvo = true;
     clearTimeout(salvoTimer); salvoTimer = null;
     if (!ehGoogle()) salvoTimer = setTimeout(esconderSalvo, 3200);
@@ -462,7 +494,8 @@
         txt = pre + '✓ Salvo no seu Google Drive'; cls = 'ok';
         if (!salvoTimer) salvoTimer = setTimeout(esconderSalvo, 3000);
       }
-    } else if (ehLocal() && mostrandoSalvo) { txt = pre + '✓ Salvo neste aparelho'; cls = 'ok'; }
+    } else if (ehLocal() && naoCoube) { txt = 'Não foi salvo: o espaço do navegador está cheio. Faça um backup no Perfil.'; cls = 'pend'; }
+    else if (ehLocal() && mostrandoSalvo) { txt = pre + '✓ Salvo neste aparelho'; cls = 'ok'; }
     st.innerHTML = '';
     st.className = 'menu-status' + (txt ? ' ver ' + cls : '');
     if (!txt) return;
@@ -518,6 +551,7 @@
   if (!SECOES[secao]) secao = 'home';
 
   function irPara(nome) {
+    terminouEdicao();
     if (nome !== secao && secao.indexOf('cad-') === 0) limparFormCad();
     if (nome !== secao && diaTela[nome] !== undefined) diaTela[nome] = hoje();
     fecharFolha();
@@ -1464,6 +1498,7 @@
     if ($('folha').classList.contains('escondido')) return;
     $('folha').classList.add('escondido'); $('folha-corpo').innerHTML = '';
     const f = aoFecharFolha; aoFecharFolha = null; if (f) f();
+    terminouEdicao();
   }
   $('folha-fechar').onclick = fecharFolha;
   $('folha-fundo').onclick = fecharFolha;
